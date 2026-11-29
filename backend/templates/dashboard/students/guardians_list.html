@@ -22,7 +22,7 @@
                 <div class="col-md-6">
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-white border-end-0"><i class="ti ti-search text-muted"></i></span>
-                        <input type="text" name="q" class="form-control border-start-0" placeholder="Search by guardian name, phone, email, or ward admission no..." value="{{ search_query }}">
+                        <input type="text" name="q" class="form-control border-start-0" placeholder="Search by Parent ID, guardian name, phone, email, or ward ID..." value="{{ search_query }}">
                     </div>
                 </div>
                 <div class="col-md-2">
@@ -47,7 +47,8 @@
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-3">Guardian Name</th>
+                        <th class="ps-3">Parent ID</th>
+                        <th>Guardian Name</th>
                         <th>Relationship</th>
                         <th>Contact Phone</th>
                         <th>Email Address</th>
@@ -58,7 +59,10 @@
                 <tbody>
                     {% for g in guardians %}
                     <tr>
-                        <td class="ps-3 fw-bold text-dark">
+                        <td class="ps-3 fw-bold text-primary">
+                            {{ g.parent_id|default:"-" }}
+                        </td>
+                        <td class="fw-bold text-dark">
                             <i class="ti ti-user text-primary me-1"></i> {{ g.first_name }} {{ g.last_name }}
                         </td>
                         <td><span class="badge bg-light text-secondary border">{{ g.relationship }}</span></td>
@@ -77,7 +81,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center py-5 text-muted">
+                        <td colspan="7" class="text-center py-5 text-muted">
                             <i class="ti ti-user-x fs-1 mb-2 d-block"></i>
                             No guardian records found.
                         </td>

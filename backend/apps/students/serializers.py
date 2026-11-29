@@ -6,19 +6,42 @@ from apps.students.models import *
 class GuardianSerializer(serializers.ModelSerializer):
     class Meta:
         model = Guardian
-        fields = ['id', 'first_name', 'last_name', 'relationship', 'phone', 'email', 'occupation', 'annual_income']
+        fields = [
+            'id', 'parent_id', 'first_name', 'last_name', 'relationship',
+            'phone', 'email', 'occupation', 'annual_income'
+        ]
+        read_only_fields = ['id', 'parent_id']
+
+
+class StudentGuardianSerializer(serializers.ModelSerializer):
+    parent_id = serializers.ReadOnlyField(source='guardian.parent_id')
+    guardian_name = serializers.SerializerMethodField()
+    guardian_phone = serializers.ReadOnlyField(source='guardian.phone')
+    guardian_email = serializers.ReadOnlyField(source='guardian.email')
+
+    class Meta:
+        model = StudentGuardian
+        fields = [
+            'id', 'student', 'guardian', 'parent_id', 'guardian_name',
+            'guardian_phone', 'guardian_email', 'relationship',
+            'is_primary', 'can_pickup', 'receives_notifications'
+        ]
         read_only_fields = ['id']
+
+    def get_guardian_name(self, obj):
+        return f"{obj.guardian.first_name} {obj.guardian.last_name}".strip()
 
 
 class ClassEnrollmentSerializer(serializers.ModelSerializer):
     student_name = serializers.ReadOnlyField(source='student.full_name')
+    student_id_code = serializers.ReadOnlyField(source='student.student_id')
     admission_number = serializers.ReadOnlyField(source='student.admission_number')
     academic_year_name = serializers.ReadOnlyField(source='academic_year.name')
 
     class Meta:
         model = ClassEnrollment
         fields = [
-            'id', 'student', 'student_name', 'admission_number',
+            'id', 'student', 'student_id_code', 'student_name', 'admission_number',
             'academic_year', 'academic_year_name', 'class_name',
             'section_name', 'roll_number'
         ]
@@ -61,6 +84,7 @@ class StudentDocumentSerializer(serializers.ModelSerializer):
 
 class StudentSerializer(serializers.ModelSerializer):
     guardian = GuardianSerializer(source='primary_guardian', read_only=True)
+    guardian_links = StudentGuardianSerializer(many=True, read_only=True)
     full_name = serializers.ReadOnlyField()
     current_class_name = serializers.ReadOnlyField()
     current_section_name = serializers.ReadOnlyField()
@@ -70,14 +94,14 @@ class StudentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Student
         fields = [
-            'id', 'admission_number', 'first_name', 'last_name', 'full_name',
+            'id', 'student_id', 'admission_number', 'first_name', 'last_name', 'full_name',
             'date_of_birth', 'gender', 'blood_group', 'address', 'city',
             'state', 'pincode', 'photo', 'primary_guardian', 'guardian',
-            'secondary_guardian', 'status', 'admission_date', 'previous_school',
+            'secondary_guardian', 'guardian_links', 'status', 'admission_date', 'previous_school',
             'current_class_name', 'current_section_name', 'current_roll_number',
             'siblings_count', 'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'student_id', 'created_at']
 
     def get_siblings_count(self, obj):
         return obj.siblings.count()

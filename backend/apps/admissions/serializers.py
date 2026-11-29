@@ -96,3 +96,5 @@ class StudentConversionSerializer(serializers.Serializer):
     section_name = serializers.CharField(default='A', max_length=10)
     roll_number = serializers.IntegerField(required=False, allow_null=True)
     admission_date = serializers.DateField(required=False, allow_null=True)
+    reuse_guardian_id = serializers.IntegerField(required=False, allow_null=True)
+    confirm_new_guardian = serializers.BooleanField(default=False, required=False)

@@ -5,12 +5,18 @@
 <div class="container-fluid px-0">
 
     <!-- Top Greeting & Persona Banner -->
-    <div class="card border-0 shadow-sm mb-4 bg-primary text-white overflow-hidden position-relative" style="background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;">
+    <div class="card border-0 shadow-sm mb-4 text-white overflow-hidden position-relative" style="background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important; border-radius: 12px;">
         <div class="card-body p-4 position-relative" style="z-index: 2;">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="rounded-circle bg-white bg-opacity-20 d-flex align-items-center justify-content-center text-white" style="width: 58px; height: 58px; font-size: 1.75rem;">
-                        <i class="ti ti-chalkboard"></i>
+                    <div class="position-relative">
+                        {% if teacher_user.avatar %}
+                        <img src="{{ teacher_user.avatar.url }}" alt="Profile Photo" class="rounded-circle border border-3 border-white shadow-sm" style="width: 68px; height: 68px; object-fit: cover;">
+                        {% else %}
+                        <div class="rounded-circle bg-white bg-opacity-20 d-flex align-items-center justify-content-center text-white border border-3 border-white shadow-sm" style="width: 68px; height: 68px; font-size: 1.85rem;">
+                            <i class="ti ti-chalkboard"></i>
+                        </div>
+                        {% endif %}
                     </div>
                     <div>
                         <div class="d-flex align-items-center gap-2 mb-1">
@@ -20,20 +26,29 @@
                             <span class="badge bg-warning text-dark rounded-pill px-2 py-1" style="font-size: 0.72rem;">
                                 {{ today|date:"l, d M Y" }}
                             </span>
+                            {% if ct_stats.has_class %}
+                            <span class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.72rem;">
+                                <i class="ti ti-crown me-1"></i> Class Teacher ({{ ct_stats.classes_label }})
+                            </span>
+                            {% endif %}
                         </div>
                         <h3 class="fw-bold mb-0 text-white">
                             Welcome, {{ teacher_user.get_full_name|default:teacher_user.username }}! 🍎
                         </h3>
                         <p class="text-white text-opacity-75 mb-0 small mt-1">
                             {{ school_profile.school_name|default:"CBSE School ERP" }} &bull; Session: <strong>{{ current_year.name|default:"2026-2027" }}</strong>
+                            {% if teacher_user.staff_profile %} &bull; Emp ID: <span class="badge bg-white bg-opacity-20 font-monospace">{{ teacher_user.staff_profile.employee_id }}</span>{% endif %}
                         </p>
                     </div>
                 </div>
 
-                <!-- Admin / Principal Teacher Switcher & Self-Attendance -->
+                <!-- Action Buttons: Mark Attendance & Preview Faculty -->
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <a href="{% url 'attendance-self-mark' %}" class="btn btn-warning shadow-sm fw-semibold">
                         <i class="ti ti-camera me-1"></i> Mark My Attendance
+                    </a>
+                    <a href="{% url 'my-profile' %}" class="btn btn-outline-light shadow-sm fw-semibold">
+                        <i class="ti ti-user me-1"></i> Edit Profile
                     </a>
 
                     {% if request.user.is_superuser or request.user.user_type in 'ADMIN,PRINCIPAL' %}

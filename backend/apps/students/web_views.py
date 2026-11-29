@@ -65,7 +65,8 @@ def students_list_view(request):
         if user.user_type == 'STUDENT' and hasattr(user, 'student_profile'):
             qs = qs.filter(id=user.student_profile.id)
         elif user.user_type == 'PARENT' and hasattr(user, 'guardian_profile'):
-            qs = qs.filter(primary_guardian=user.guardian_profile)
+            gp = user.guardian_profile
+            qs = qs.filter(Q(primary_guardian=gp) | Q(secondary_guardian=gp) | Q(guardian_links__guardian=gp)).distinct()
         else:
             qs = qs.none()
 
@@ -93,10 +94,12 @@ def students_list_view(request):
     search_query = request.GET.get('q', '').strip()
     if search_query:
         qs = qs.filter(
+            Q(student_id__icontains=search_query) |
             Q(admission_number__icontains=search_query) |
             Q(first_name__icontains=search_query) |
             Q(last_name__icontains=search_query) |
             Q(primary_guardian__phone__icontains=search_query) |
+            Q(primary_guardian__parent_id__icontains=search_query) |
             Q(primary_guardian__first_name__icontains=search_query)
         )
 
@@ -577,10 +580,12 @@ def guardians_list_view(request):
 
     if search_query:
         guardians = guardians.filter(
+            Q(parent_id__icontains=search_query) |
             Q(first_name__icontains=search_query) |
             Q(last_name__icontains=search_query) |
             Q(phone__icontains=search_query) |
             Q(email__icontains=search_query) |
+            Q(students__student_id__icontains=search_query) |
             Q(students__admission_number__icontains=search_query)
         ).distinct()
 

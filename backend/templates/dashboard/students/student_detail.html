@@ -52,8 +52,13 @@
                 <div class="col">
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                         <h4 class="fw-bold mb-0 text-dark">{{ student.full_name }}</h4>
+                        {% if student.student_id %}
+                        <span class="badge bg-primary text-white px-2 py-1 fs-6">
+                            ID: {{ student.student_id }}
+                        </span>
+                        {% endif %}
                         <span class="badge bg-light text-primary border border-primary-subtle px-2 py-1 fs-6">
-                            {{ student.admission_number }}
+                            Adm: {{ student.admission_number }}
                         </span>
                         {% if student.status == 'ACTIVE' %}
                         <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Active</span>
@@ -211,7 +216,12 @@
                             <h6 class="fw-bold mb-0 text-dark">
                                 {% if forloop.first %}Primary Guardian{% else %}Secondary Guardian{% endif %}
                             </h6>
-                            <span class="badge bg-light text-secondary border">{{ g.relationship }}</span>
+                            <div class="d-flex align-items-center gap-1">
+                                {% if g.parent_id %}
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ g.parent_id }}</span>
+                                {% endif %}
+                                <span class="badge bg-light text-secondary border">{{ g.relationship }}</span>
+                            </div>
                         </div>
                         <div class="card-body p-4">
                             <h5 class="fw-bold text-dark mb-3">{{ g.first_name }} {{ g.last_name }}</h5>

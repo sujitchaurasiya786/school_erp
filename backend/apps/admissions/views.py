@@ -113,13 +113,17 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 roll_number=data.get('roll_number'),
                 admission_date=data.get('admission_date'),
                 user=request.user,
-                request=request
+                request=request,
+                reuse_guardian_id=data.get('reuse_guardian_id'),
+                confirm_new_guardian=data.get('confirm_new_guardian', False),
             )
             return Response({
                 'status': 'success',
-                'message': f"Application {app.application_number} successfully converted to student {student.admission_number}.",
-                'student_id': student.id,
-                'admission_number': student.admission_number
+                'message': f"Application {app.application_number} successfully converted to student {student.student_id} ({student.admission_number}).",
+                'student_pk': student.id,
+                'student_id': student.student_id,
+                'admission_number': student.admission_number,
+                'parent_id': student.primary_guardian.parent_id if student.primary_guardian else None,
             }, status=status.HTTP_201_CREATED)
         except BusinessConflictError as err:
             return Response({'error': str(err)}, status=status.HTTP_409_CONFLICT)

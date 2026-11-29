@@ -127,8 +127,17 @@
               <div class="tab-content" id="mysrpTabContent">
                 <div class="tab-pane fade show active" id="drp-tab-1" role="tabpanel" aria-labelledby="drp-t1"
                   tabindex="0">
+                  <a href="{% url 'my-profile' %}" class="dropdown-item">
+                    <i class="ti ti-user me-2"></i>
+                    <span>My Profile</span>
+                  </a>
+                  <a href="{% url 'password-change' %}" class="dropdown-item">
+                    <i class="ti ti-key me-2"></i>
+                    <span>Change Password</span>
+                  </a>
+                  <div class="dropdown-divider"></div>
                   <a href="{% url 'logout' %}" class="dropdown-item text-danger">
-                    <i class="ti ti-power"></i>
+                    <i class="ti ti-power me-2"></i>
                     <span>Logout</span>
                   </a>
                 </div>

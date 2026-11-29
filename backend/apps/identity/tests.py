@@ -829,7 +829,8 @@ class WebAuthViewTests(TestCase):
         guardian = Guardian.objects.create(first_name="Alok", last_name="Singh", phone="9988776644")
         student_user = make_user("student_roll_user", user_type=UserType.STUDENT)
         student = Student.objects.create(
-            admission_number="ADM-2026-7777",
+            student_id="STU7777",
+            admission_number="ADM7777",
             first_name="Aarav",
             last_name="Singh",
             date_of_birth="2016-03-20",
@@ -846,13 +847,20 @@ class WebAuthViewTests(TestCase):
             section_name="A",
             roll_number=42
         )
-        # Login using roll number "42"
+        # Roll number login MUST be rejected
         resp = self.client.post("/login/", {
             "username": "42",
             "password": "TestPass@999",
         })
-        self.assertEqual(resp.status_code, 302)
-        self.assertEqual(resp.url, "/")
+        self.assertEqual(resp.status_code, 200)
+
+        # Student ID login MUST succeed
+        resp_stu = self.client.post("/login/", {
+            "username": "STU7777",
+            "password": "TestPass@999",
+        })
+        self.assertEqual(resp_stu.status_code, 302)
+        self.assertEqual(resp_stu.url, "/")
 
 
 class RoleSpecificDashboardTests(TestCase):

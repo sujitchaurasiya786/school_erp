@@ -129,9 +129,11 @@ class MandatoryPasswordChangeTests(TestCase):
         login_success = self.client.login(username="existingteacher", password="TeacherExistingPass@123")
         self.assertTrue(login_success)
 
-        # Access dashboard without redirect
-        resp = self.client.get("/")
+        # Access dashboard without password-change redirect (follows persona redirect to teacher-dashboard)
+        resp = self.client.get("/", follow=True)
         self.assertEqual(resp.status_code, 200)
+        # Verify it was NOT redirected to password-change
+        self.assertNotIn("password-change", resp.redirect_chain[0][0] if resp.redirect_chain else "")
 
     def test_07_editing_existing_user_profile_does_not_reset_password(self):
         """7. Editing an existing user's profile does not reset the password or flag."""

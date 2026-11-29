@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -8,13 +9,13 @@ from apps.rbac.services import RBACService
 from apps.school_config.models import AcademicYear
 from apps.students.models import (
     BonafideCertificate, ClassEnrollment, Guardian, Student,
-    StudentDocument, TransferCertificate
+    StudentDocument, StudentGuardian, TransferCertificate
 )
 from apps.students.serializers import (
     BatchPromotionSerializer, BonafideCertificateSerializer,
     ClassEnrollmentSerializer, GuardianSerializer, IssueBonafideSerializer,
-    IssueTCSerializer, StudentDocumentSerializer, StudentSerializer,
-    TransferCertificateSerializer
+    IssueTCSerializer, StudentDocumentSerializer, StudentGuardianSerializer,
+    StudentSerializer, TransferCertificateSerializer
 )
 from apps.students.services import StudentService
 from common.exceptions import BusinessConflictError, ResourceNotFoundError, SchoolERPException
@@ -24,12 +25,12 @@ class StudentViewSet(viewsets.ModelViewSet):
     """
     Manage student profiles. Students/parents see only their own data.
     """
-    queryset = Student.objects.select_related('primary_guardian', 'secondary_guardian').prefetch_related('siblings', 'documents').all()
+    queryset = Student.objects.select_related('primary_guardian', 'secondary_guardian').prefetch_related('siblings', 'documents', 'guardian_links__guardian').all()
     serializer_class = StudentSerializer
     permission_classes = [IsAuthenticated, HasDynamicPermission]
     module_name = 'students'
     filterset_fields = ['status', 'gender', 'admission_date']
-    search_fields = ['admission_number', 'first_name', 'last_name', 'primary_guardian__phone']
+    search_fields = ['student_id', 'admission_number', 'first_name', 'last_name', 'primary_guardian__phone', 'primary_guardian__parent_id']
 
     action_permission_map = {
         'list': 'students.profile.view',
@@ -42,6 +43,9 @@ class StudentViewSet(viewsets.ModelViewSet):
         'issue_bonafide': 'students.profile.view',
         'link_sibling': 'students.profile.change',
         'unlink_sibling': 'students.profile.change',
+        'link_guardian': 'students.profile.change',
+        'unlink_guardian': 'students.profile.change',
+        'reset_password': 'students.profile.change',
         'upload_document': 'students.profile.change',
     }
 
@@ -52,7 +56,10 @@ class StudentViewSet(viewsets.ModelViewSet):
         if user.user_type == 'STUDENT' and hasattr(user, 'student_profile'):
             return self.queryset.filter(id=user.student_profile.id)
         if user.user_type == 'PARENT' and hasattr(user, 'guardian_profile'):
-            return self.queryset.filter(primary_guardian=user.guardian_profile)
+            gp = user.guardian_profile
+            return self.queryset.filter(
+                Q(primary_guardian=gp) | Q(secondary_guardian=gp) | Q(guardian_links__guardian=gp)
+            ).distinct()
         if RBACService.has_permission(user, 'students.profile.view') or user.user_type in ('ADMIN', 'PRINCIPAL', 'TEACHER', 'STAFF', 'ACCOUNTANT'):
             return self.queryset
         return self.queryset.none()
@@ -124,13 +131,71 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
         return Response(StudentDocumentSerializer(doc).data, status=status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=['post'], url_path='link-guardian')
+    def link_guardian(self, request, pk=None):
+        student = self.get_object()
+        guardian_id = request.data.get('guardian_id')
+        if not guardian_id:
+            return Response({'error': 'guardian_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        guardian = Guardian.objects.get(pk=guardian_id)
+        link, _ = StudentGuardian.objects.update_or_create(
+            student=student,
+            guardian=guardian,
+            defaults={
+                'relationship': request.data.get('relationship', guardian.relationship or 'Guardian'),
+                'is_primary': bool(request.data.get('is_primary', False)),
+                'can_pickup': bool(request.data.get('can_pickup', True)),
+                'receives_notifications': bool(request.data.get('receives_notifications', True)),
+            }
+        )
+        return Response(StudentGuardianSerializer(link).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='unlink-guardian')
+    def unlink_guardian(self, request, pk=None):
+        student = self.get_object()
+        guardian_id = request.data.get('guardian_id')
+        if not guardian_id:
+            return Response({'error': 'guardian_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        StudentGuardian.objects.filter(student=student, guardian_id=guardian_id).delete()
+        return Response({'status': 'success', 'message': 'Guardian unlinked successfully.'})
+
+    @action(detail=True, methods=['post'], url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        import secrets
+        from apps.audit.models import AuditAction
+        from apps.audit.services import AuditService
+
+        student = self.get_object()
+        user_acc = student.user_account or StudentService.provision_student_user_account(
+            student, actor=request.user, request=request
+        )
+        new_pwd = request.data.get('new_password') or secrets.token_urlsafe(10)
+        user_acc.set_password(new_pwd)
+        user_acc.must_change_password = True
+        user_acc.save(update_fields=['password', 'must_change_password', 'updated_at'])
+        AuditService.log(
+            action=AuditAction.UPDATE,
+            module='identity',
+            entity_type='User',
+            entity_id=str(user_acc.pk),
+            actor=request.user,
+            reason=f"Admin reset password for student {student.student_id}",
+            request=request,
+        )
+        return Response({
+            'status': 'success',
+            'username': user_acc.username,
+            'temporary_password': new_pwd,
+            'must_change_password': True,
+        })
+
 
 class GuardianViewSet(viewsets.ModelViewSet):
     queryset = Guardian.objects.all()
     serializer_class = GuardianSerializer
     permission_classes = [IsAuthenticated, HasDynamicPermission]
     module_name = 'students'
-    search_fields = ['first_name', 'last_name', 'phone', 'email']
+    search_fields = ['parent_id', 'first_name', 'last_name', 'phone', 'email']
     action_permission_map = {
         'list': 'students.profile.view',
         'retrieve': 'students.profile.view',
@@ -138,7 +203,53 @@ class GuardianViewSet(viewsets.ModelViewSet):
         'update': 'students.profile.change',
         'partial_update': 'students.profile.change',
         'destroy': 'students.profile.change',
+        'reset_password': 'students.profile.change',
     }
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_superuser:
+            return self.queryset
+        if user.user_type == 'PARENT' and hasattr(user, 'guardian_profile'):
+            return self.queryset.filter(pk=user.guardian_profile.pk)
+        if user.user_type == 'STUDENT' and hasattr(user, 'student_profile'):
+            sp = user.student_profile
+            return self.queryset.filter(
+                Q(students=sp) | Q(secondary_students=sp) | Q(student_links__student=sp)
+            ).distinct()
+        if RBACService.has_permission(user, 'students.profile.view') or user.user_type in ('ADMIN', 'PRINCIPAL', 'TEACHER', 'STAFF', 'ACCOUNTANT'):
+            return self.queryset
+        return self.queryset.none()
+
+    @action(detail=True, methods=['post'], url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        import secrets
+        from apps.audit.models import AuditAction
+        from apps.audit.services import AuditService
+
+        guardian = self.get_object()
+        user_acc = guardian.user_account or StudentService.provision_parent_user_account(
+            guardian, actor=request.user, request=request
+        )
+        new_pwd = request.data.get('new_password') or secrets.token_urlsafe(10)
+        user_acc.set_password(new_pwd)
+        user_acc.must_change_password = True
+        user_acc.save(update_fields=['password', 'must_change_password', 'updated_at'])
+        AuditService.log(
+            action=AuditAction.UPDATE,
+            module='identity',
+            entity_type='User',
+            entity_id=str(user_acc.pk),
+            actor=request.user,
+            reason=f"Admin reset password for parent {guardian.parent_id}",
+            request=request,
+        )
+        return Response({
+            'status': 'success',
+            'username': user_acc.username,
+            'temporary_password': new_pwd,
+            'must_change_password': True,
+        })
 
 
 class ClassEnrollmentViewSet(viewsets.ModelViewSet):

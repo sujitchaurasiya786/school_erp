@@ -67,7 +67,7 @@ def login_view(request):
             if candidate is None:
                 messages.error(
                     request,
-                    f"Invalid credentials. User account '{identifier}' was not found. Please check your username, email, Employee ID, or Roll Number."
+                    f"Invalid credentials. User account '{identifier}' was not found. Please check your Student ID, Parent ID, Employee ID, Username, or Email."
                 )
             else:
                 messages.error(

@@ -191,3 +191,22 @@ class SchoolProfile(TimeStampedModel):
         """
         profile = cls.get_singleton()
         return cls.objects.select_for_update().get(pk=profile.pk)
+
+
+class IDSequence(TimeStampedModel):
+    """
+    Concurrency-safe sequential counter for generating unique IDs.
+    Separate rows for STU (Student ID), ADM (Admission Number), PAR (Parent ID).
+    Uses SELECT ... FOR UPDATE row-level locking via IDSequenceService.
+    """
+    prefix = models.CharField(max_length=10, unique=True, db_index=True)
+    last_value = models.PositiveIntegerField(default=0)
+    padding = models.PositiveSmallIntegerField(default=4)
+
+    class Meta:
+        db_table = 'config_id_sequences'
+        verbose_name = _('ID Sequence')
+        verbose_name_plural = _('ID Sequences')
+
+    def __str__(self):
+        return f"{self.prefix} → {self.last_value}"

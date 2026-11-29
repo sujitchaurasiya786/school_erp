@@ -680,3 +680,99 @@ def student_dashboard_view(request):
     }
     return render(request, 'dashboard/student_dashboard.html', context)
 
+
+@login_required(login_url='login')
+def my_profile_view(request):
+    """
+    User Profile View & Edit.
+    Allows logged-in users (Admin, Principal, Teacher, Staff, Student, Parent)
+    to view and edit their profile details (First Name, Last Name, Email, Phone, Avatar).
+    Also displays contextual persona information (Staff profile, Student profile, Guardian profile).
+    """
+    user = request.user
+    staff_profile = getattr(user, 'staff_profile', None)
+    student_profile = getattr(user, 'student_profile', None)
+    guardian_profile = getattr(user, 'guardian_profile', None)
+
+    if request.method == 'POST':
+        action = request.POST.get('action', 'update_profile')
+        if action == 'update_profile':
+            first_name = request.POST.get('first_name', '').strip()
+            last_name = request.POST.get('last_name', '').strip()
+            email = request.POST.get('email', '').strip().lower()
+            phone_number = request.POST.get('phone_number', '').strip()
+
+            # Validation
+            errors = []
+            if not email:
+                errors.append("Email address is required.")
+            elif User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():
+                errors.append(f"The email address '{email}' is already in use by another account.")
+
+            if phone_number and len(phone_number) > 20:
+                errors.append("Phone number cannot exceed 20 characters.")
+
+            # Avatar upload
+            avatar_file = request.FILES.get('avatar')
+            if avatar_file:
+                # Limit size to 5MB
+                if avatar_file.size > 5 * 1024 * 1024:
+                    errors.append("Profile picture must be under 5 MB.")
+
+            if errors:
+                for err in errors:
+                    messages.error(request, err)
+            else:
+                user.first_name = first_name
+                user.last_name = last_name
+                user.email = email
+                user.phone_number = phone_number
+                if avatar_file:
+                    user.avatar = avatar_file
+                user.save()
+
+                # Also update corresponding linked profile if appropriate
+                if student_profile:
+                    student_profile.first_name = first_name
+                    student_profile.last_name = last_name
+                    if email:
+                        student_profile.email = email
+                    if phone_number:
+                        student_profile.emergency_contact = phone_number
+                    student_profile.save()
+
+                if guardian_profile:
+                    guardian_profile.first_name = first_name
+                    guardian_profile.last_name = last_name
+                    if email:
+                        guardian_profile.email = email
+                    if phone_number:
+                        guardian_profile.phone = phone_number
+                    guardian_profile.save()
+
+                from apps.audit.services import AuditService
+                AuditService.log(
+                    user=user,
+                    action="USER_PROFILE_UPDATED",
+                    model_name="User",
+                    object_id=str(user.pk),
+                    ip_address=request.META.get('REMOTE_ADDR'),
+                    changes={
+                        'first_name': first_name,
+                        'last_name': last_name,
+                        'email': email,
+                        'phone_number': phone_number,
+                    }
+                )
+                messages.success(request, "Your profile has been updated successfully!")
+                return redirect('my-profile')
+
+    context = {
+        'profile_user': user,
+        'staff_profile': staff_profile,
+        'student_profile': student_profile,
+        'guardian_profile': guardian_profile,
+    }
+    return render(request, 'dashboard/profile/my_profile.html', context)
+
+

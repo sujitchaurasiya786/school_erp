@@ -263,6 +263,7 @@ class AdmissionsServiceTests(TestCase):
         )
 
         self.assertIsNotNone(new_student)
+        self.assertTrue(new_student.student_id.startswith('STU-2026-'))
         self.assertTrue(new_student.admission_number.startswith('ADM-2026-'))
         # Guardian deduplication check
         self.assertEqual(new_student.primary_guardian.pk, existing_guardian.pk)
@@ -281,11 +282,11 @@ class AdmissionsServiceTests(TestCase):
         # Application state check
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.ADMITTED)
-        self.assertEqual(app.converted_student_id, new_student.admission_number)
+        self.assertEqual(app.converted_student_id, new_student.student_id)
 
         # User account check
         self.assertIsNotNone(new_student.user_account)
-        self.assertEqual(new_student.user_account.username, new_student.admission_number)
+        self.assertEqual(new_student.user_account.username, new_student.student_id)
         self.assertEqual(new_student.user_account.user_type, 'STUDENT')
 
     def test_admission_student_email_provisioning(self):

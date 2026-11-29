@@ -102,7 +102,7 @@
                 <div class="col-md-3">
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-white border-end-0"><i class="ti ti-search text-muted"></i></span>
-                        <input type="text" name="q" class="form-control border-start-0" placeholder="Search by name, admission no, phone..." value="{{ search_query }}">
+                        <input type="text" name="q" class="form-control border-start-0" placeholder="Search by Student ID, admission no, name, phone..." value="{{ search_query }}">
                     </div>
                 </div>
                 <div class="col-md-2">
@@ -154,7 +154,8 @@
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-3">Admission No</th>
+                        <th class="ps-3">Student ID</th>
+                        <th>Admission No</th>
                         <th>Student Name</th>
                         <th>Class & Section</th>
                         <th>Roll No</th>
@@ -170,8 +171,11 @@
                     <tr>
                         <td class="ps-3 fw-bold">
                             <a href="{% url 'students-student-detail' pk=student.pk %}" class="text-primary text-decoration-none">
-                                {{ student.admission_number }}
+                                {{ student.student_id|default:"-" }}
                             </a>
+                        </td>
+                        <td class="fw-semibold text-dark">
+                            {{ student.admission_number }}
                         </td>
                         <td>
                             <div class="d-flex align-items-center gap-2">
@@ -225,7 +229,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="9" class="text-center py-5">
+                        <td colspan="10" class="text-center py-5">
                             <div class="text-muted">
                                 <i class="ti ti-users-minus fs-1 mb-2 d-block"></i>
                                 <h6 class="fw-semibold">No Students Found</h6>

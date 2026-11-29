@@ -5,12 +5,20 @@
 <div class="container-fluid px-0">
 
     <!-- Top Greeting & Student Info Banner -->
-    <div class="card border-0 shadow-sm mb-4 text-white overflow-hidden position-relative" style="background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%) !important;">
+    <div class="card border-0 shadow-sm mb-4 text-white overflow-hidden position-relative" style="background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%) !important; border-radius: 12px;">
         <div class="card-body p-4 position-relative" style="z-index: 2;">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="rounded-circle bg-white bg-opacity-20 d-flex align-items-center justify-content-center text-white" style="width: 62px; height: 62px; font-size: 1.85rem;">
-                        <i class="ti ti-school"></i>
+                    <div class="position-relative">
+                        {% if student and student.user_account and student.user_account.avatar %}
+                        <img src="{{ student.user_account.avatar.url }}" alt="Student Avatar" class="rounded-circle border border-3 border-white shadow-sm" style="width: 68px; height: 68px; object-fit: cover;">
+                        {% elif request.user.avatar %}
+                        <img src="{{ request.user.avatar.url }}" alt="Profile Avatar" class="rounded-circle border border-3 border-white shadow-sm" style="width: 68px; height: 68px; object-fit: cover;">
+                        {% else %}
+                        <div class="rounded-circle bg-white bg-opacity-20 d-flex align-items-center justify-content-center text-white border border-3 border-white shadow-sm" style="width: 68px; height: 68px; font-size: 1.85rem;">
+                            <i class="ti ti-school"></i>
+                        </div>
+                        {% endif %}
                     </div>
                     <div>
                         <div class="d-flex align-items-center gap-2 mb-1">
@@ -20,6 +28,11 @@
                             <span class="badge bg-warning text-dark rounded-pill px-2 py-1" style="font-size: 0.72rem;">
                                 {{ today|date:"l, d M Y" }}
                             </span>
+                            {% if student %}
+                            <span class="badge bg-light text-dark rounded-pill px-2 py-1 font-monospace" style="font-size: 0.72rem;">
+                                ID: {{ student.student_id|default:student.admission_number }}
+                            </span>
+                            {% endif %}
                         </div>
                         <h3 class="fw-bold mb-0 text-white">
                             {% if student %}
@@ -30,12 +43,20 @@
                         </h3>
                         {% if student %}
                         <p class="text-white text-opacity-75 mb-0 small mt-1">
-                            Admission #: <strong>{{ student.admission_number }}</strong> &bull; Class: <strong class="text-white">{{ student.current_class_name }} {{ student.current_section_name }}</strong> &bull; Roll No: <strong>{{ student.current_roll_number|default:"—" }}</strong>
+                            Admission #: <strong class="text-white font-monospace">{{ student.admission_number }}</strong>
+                            &bull; Class: <strong class="badge bg-white bg-opacity-20 text-white">{{ student.current_class_name }} {{ student.current_section_name }}</strong>
+                            &bull; Roll No: <strong class="text-white">{{ student.current_roll_number|default:"—" }}</strong>
+                            &bull; Session: <strong>{{ current_year.name|default:"2026-2027" }}</strong>
                         </p>
                         {% endif %}
                     </div>
                 </div>
 
+                <div class="d-flex align-items-center gap-2">
+                    <a href="{% url 'my-profile' %}" class="btn btn-outline-light shadow-sm fw-semibold">
+                        <i class="ti ti-user me-1"></i> My Profile
+                    </a>
+                </div>
             </div>
         </div>
     </div>

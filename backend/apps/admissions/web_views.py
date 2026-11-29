@@ -438,6 +438,9 @@ def application_detail_view(request, pk):
             section_name = request.POST.get('section_name', 'A')
             roll_str = request.POST.get('roll_number', '').strip()
             roll_number = int(roll_str) if roll_str else None
+            reuse_gid = request.POST.get('reuse_guardian_id', '').strip()
+            reuse_guardian_id = int(reuse_gid) if reuse_gid.isdigit() else None
+            confirm_new_guardian = request.POST.get('confirm_new_guardian') == 'true'
 
             try:
                 student = AdmissionService.convert_to_student(
@@ -445,9 +448,16 @@ def application_detail_view(request, pk):
                     section_name=section_name,
                     roll_number=roll_number,
                     user=request.user,
-                    request=request
+                    request=request,
+                    reuse_guardian_id=reuse_guardian_id,
+                    confirm_new_guardian=confirm_new_guardian,
                 )
-                messages.success(request, f"Applicant successfully converted to Student #{student.admission_number}!")
+                parent_id = student.primary_guardian.parent_id if student.primary_guardian else ''
+                messages.success(
+                    request,
+                    f"Applicant converted! Student ID: {student.student_id} | Admission No: {student.admission_number}"
+                    + (f" | Parent ID: {parent_id}" if parent_id else "")
+                )
             except Exception as e:
                 messages.error(request, f"Error converting to student: {e}")
             return redirect('admissions-application-detail', pk=app.pk)

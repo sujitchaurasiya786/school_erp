@@ -32,12 +32,21 @@ class Guardian(TimeStampedModel):
         blank=True,
         related_name='guardian_profile'
     )
+    parent_id = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_("Permanent Parent ID e.g. PAR0001")
+    )
 
     class Meta:
         db_table = 'student_guardians'
 
     def __str__(self):
-        return f"{self.first_name} {self.last_name} ({self.relationship} - {self.phone})"
+        pid = f" [{self.parent_id}]" if self.parent_id else ""
+        return f"{self.first_name} {self.last_name} ({self.relationship} - {self.phone}){pid}"
 
 
 class Student(TimeStampedModel):
@@ -45,6 +54,14 @@ class Student(TimeStampedModel):
     Primary Student profile record.
     """
     admission_number = models.CharField(max_length=30, unique=True, db_index=True)
+    student_id = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_("Permanent Student ID e.g. STU0001")
+    )
     user_account = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -75,6 +92,12 @@ class Student(TimeStampedModel):
         related_name='secondary_students'
     )
     siblings = models.ManyToManyField('self', blank=True)
+    guardians = models.ManyToManyField(
+        Guardian,
+        through='StudentGuardian',
+        related_name='linked_students',
+        blank=True
+    )
     status = models.CharField(
         max_length=20,
         choices=StudentStatus.choices,
@@ -231,3 +254,31 @@ class BonafideCertificate(TimeStampedModel):
 
     def __str__(self):
         return f"Bonafide #{self.certificate_number} - {self.student.admission_number}"
+
+
+class StudentGuardian(TimeStampedModel):
+    """
+    Through-table linking students to guardians with relationship metadata.
+    Supports many-to-many: one parent can have multiple children and vice versa.
+    """
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name='guardian_links'
+    )
+    guardian = models.ForeignKey(
+        Guardian,
+        on_delete=models.CASCADE,
+        related_name='student_links'
+    )
+    relationship = models.CharField(max_length=50, default='Father')
+    is_primary = models.BooleanField(default=False)
+    can_pickup = models.BooleanField(default=True)
+    receives_notifications = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'student_guardian_links'
+        unique_together = ('student', 'guardian')
+
+    def __str__(self):
+        return f"{self.student.admission_number} <-> {self.guardian.first_name} ({self.relationship})"

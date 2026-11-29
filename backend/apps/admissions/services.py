@@ -11,8 +11,9 @@ from apps.admissions.models import (
 )
 from apps.audit.models import AuditAction
 from apps.audit.services import AuditService
-from apps.students.models import Student, StudentStatus, Guardian, ClassEnrollment
+from apps.students.models import Student, StudentStatus, Guardian, StudentGuardian, ClassEnrollment
 from apps.school_config.models import AcademicYear
+from apps.school_config.services import IDSequenceService
 from common.exceptions import BusinessConflictError, ResourceNotFoundError, SchoolERPException
 
 
@@ -38,14 +39,13 @@ class AdmissionService:
         return candidate
 
     @classmethod
-    def generate_admission_number(cls, academic_year):
-        ay_prefix = str(academic_year.start_date.year) if academic_year and getattr(academic_year, 'start_date', None) else timezone.now().strftime('%Y')
-        count = Student.objects.filter(admission_number__startswith=f"ADM-{ay_prefix}-").count() + 1
-        candidate = f"ADM-{ay_prefix}-{count:04d}"
-        while Student.objects.filter(admission_number=candidate).exists():
-            count += 1
-            candidate = f"ADM-{ay_prefix}-{count:04d}"
-        return candidate
+    def generate_admission_number(cls, academic_year=None):
+        yr = (
+            academic_year.start_date.year
+            if academic_year and getattr(academic_year, 'start_date', None)
+            else timezone.now().year
+        )
+        return IDSequenceService.next_admission_number(year=yr)
 
     @classmethod
     @transaction.atomic
@@ -258,11 +258,23 @@ class AdmissionService:
 
     @classmethod
     @transaction.atomic
-    def convert_to_student(cls, application_id, section_name="A", roll_number=None, admission_date=None, user=None, request=None):
+    def convert_to_student(
+        cls,
+        application_id,
+        section_name="A",
+        roll_number=None,
+        admission_date=None,
+        user=None,
+        request=None,
+        reuse_guardian_id=None,
+        confirm_new_guardian=False,
+    ):
         """
         Converts an approved applicant into a student without duplicating identity or guardian data.
         Executes inside an atomic database transaction.
         """
+        from apps.students.services import StudentService
+
         try:
             app = AdmissionApplication.objects.select_for_update().select_related('academic_year').get(pk=application_id)
         except AdmissionApplication.DoesNotExist:
@@ -276,29 +288,36 @@ class AdmissionService:
                 f"Cannot convert application with status '{app.get_status_display()}'. Only APPROVED applications can be converted to students."
             )
 
-        # 1. Deduplicate / reuse Guardian by phone number
-        phone = app.guardian_phone.strip()
-        guardian = Guardian.objects.filter(phone=phone).first()
+        # 1. Deduplicate / resolve Guardian with ambiguity protection
+        father_parts = app.father_name.strip().split()
+        f_name = father_parts[0] if father_parts else "Guardian"
+        l_name = " ".join(father_parts[1:]) if len(father_parts) > 1 else (app.last_name or "")
+        guardian, _ = StudentService.resolve_or_create_guardian(
+            first_name=f_name,
+            last_name=l_name,
+            phone=app.guardian_phone,
+            relationship=app.guardian_relation or "Father",
+            email=app.guardian_email or "",
+            occupation=app.father_occupation or app.mother_occupation or "",
+            reuse_guardian_id=reuse_guardian_id,
+            confirm_new_guardian=confirm_new_guardian,
+            actor=user,
+            request=request,
+        )
 
-        if not guardian:
-            father_parts = app.father_name.strip().split()
-            f_name = father_parts[0] if father_parts else "Guardian"
-            l_name = " ".join(father_parts[1:]) if len(father_parts) > 1 else (app.last_name or "")
-            guardian = Guardian.objects.create(
-                first_name=f_name,
-                last_name=l_name,
-                relationship=app.guardian_relation or "Father",
-                phone=phone,
-                email=app.guardian_email or "",
-                occupation=app.father_occupation or app.mother_occupation or ""
-            )
-
-        # 2. Generate unique admission number
+        # 2. Generate unique Student ID and Admission Number with year (STU-2026-0001 / ADM-2026-0001)
+        ay_year = (
+            app.academic_year.start_date.year
+            if app.academic_year and getattr(app.academic_year, 'start_date', None)
+            else (admission_date.year if admission_date else timezone.now().year)
+        )
+        student_id = IDSequenceService.next_student_id(year=ay_year)
         adm_num = cls.generate_admission_number(app.academic_year)
         adm_date = admission_date or timezone.now().date()
 
         # 3. Create Student record
         student = Student.objects.create(
+            student_id=student_id,
             admission_number=adm_num,
             first_name=app.first_name,
             last_name=app.last_name,
@@ -316,7 +335,17 @@ class AdmissionService:
             status=StudentStatus.ACTIVE
         )
 
-        # 4. Link existing siblings with the same primary guardian
+        # 4. Create StudentGuardian link & link existing siblings
+        StudentGuardian.objects.get_or_create(
+            student=student,
+            guardian=guardian,
+            defaults={
+                'relationship': app.guardian_relation or guardian.relationship or 'Father',
+                'is_primary': True,
+                'can_pickup': True,
+                'receives_notifications': True,
+            }
+        )
         existing_siblings = Student.objects.filter(
             primary_guardian=guardian
         ).exclude(pk=student.pk)
@@ -333,8 +362,7 @@ class AdmissionService:
             roll_number=roll_number
         )
 
-        # 6. Auto-provision Identity User account for student login and directory visibility
-        from apps.students.services import StudentService
+        # 6. Auto-provision Identity User account for student login (username = STU0001)
         StudentService.provision_student_user_account(
             student=student,
             actor=user,
@@ -345,7 +373,7 @@ class AdmissionService:
 
         # 7. Update application status
         app.status = ApplicationStatus.ADMITTED
-        app.converted_student_id = student.admission_number
+        app.converted_student_id = student.student_id
         app.save()
 
         # 8. Audit log
@@ -355,10 +383,12 @@ class AdmissionService:
             entity_type='StudentConversion',
             entity_id=str(student.pk),
             actor=user,
-            reason=f"Converted application {app.application_number} to student {student.admission_number}",
+            reason=f"Converted application {app.application_number} to student {student.student_id} ({student.admission_number})",
             changes={
                 "application_number": app.application_number,
+                "student_id": student.student_id,
                 "admission_number": student.admission_number,
+                "parent_id": guardian.parent_id,
                 "class_name": app.applying_class,
                 "section_name": section_name,
                 "guardian": str(guardian)
