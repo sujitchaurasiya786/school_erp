@@ -1,0 +1,80 @@
+from decimal import Decimal
+
+from django import forms
+
+from apps.academics.models import SchoolClass
+from apps.finance.models import FeeHead, FeeStructure, PaymentMode
+
+
+class FeeHeadForm(forms.ModelForm):
+    class Meta:
+        model = FeeHead
+        fields = ('name', 'code', 'description')
+        widgets = {'description': forms.Textarea(attrs={'rows': 3})}
+
+
+class FeeStructureForm(forms.ModelForm):
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.00'))
+
+    class Meta:
+        model = FeeStructure
+        fields = ('academic_year', 'class_name', 'fee_head', 'amount', 'frequency')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        names = list(SchoolClass.objects.order_by('name').values_list('name', flat=True))
+        if self.instance.pk and self.instance.class_name not in names:
+            names.append(self.instance.class_name)
+        self.fields['class_name'] = forms.ChoiceField(
+            label='Class', choices=[('', 'Select a class'), *((name, name) for name in names)],
+        )
+
+
+class BillingForm(forms.Form):
+    structure = forms.ModelChoiceField(queryset=FeeStructure.objects.none(), label='Fee structure')
+    billing_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}))
+    due_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}))
+    admission_number = forms.CharField(
+        required=False, max_length=30, help_text='Leave blank to bill all active students in the class.',
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['structure'].queryset = FeeStructure.objects.select_related('academic_year', 'fee_head').order_by(
+            '-academic_year__start_date', 'class_name', 'fee_head__name',
+        )
+        self.fields['structure'].label_from_instance = lambda structure: (
+            f'{structure.academic_year.name} | {structure}'
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        structure = cleaned.get('structure')
+        billing_date = cleaned.get('billing_date')
+        due_date = cleaned.get('due_date')
+        if structure and billing_date:
+            year = structure.academic_year
+            if not year.start_date <= billing_date <= year.end_date:
+                self.add_error('billing_date', 'Choose a date inside the academic year of the fee structure.')
+        if due_date and billing_date and due_date < billing_date:
+            self.add_error('due_date', 'Choose a due date on or after the billing date.')
+        return cleaned
+
+
+class PaymentForm(forms.Form):
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
+    payment_mode = forms.ChoiceField(choices=PaymentMode.choices, initial=PaymentMode.CASH)
+    reference_number = forms.CharField(required=False, max_length=100, help_text='Required for non-cash payments.')
+    submission_id = forms.UUIDField(widget=forms.HiddenInput)
+
+
+class ReversalForm(forms.Form):
+    reason = forms.CharField(max_length=1000, widget=forms.Textarea(attrs={'rows': 3}))
+
+
+class AdjustmentForm(ReversalForm):
+    amount = forms.DecimalField(
+        label='New total adjustment', max_digits=10, decimal_places=2, min_value=Decimal('0.00'),
+        help_text='Enter the total amount to apply. Enter zero to remove the adjustment.',
+    )
+    field_order = ('amount', 'reason')

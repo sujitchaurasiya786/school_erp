@@ -1,0 +1,47 @@
+{% extends 'dashboard/finance/list.html' %}
+
+{% block title %}{{ title|default:"Student Invoices" }} | School ERP{% endblock %}
+{% block list_heading %}{{ title|default:"Student Invoices" }}{% if selected_class %} <small class="d-block fs-6 fw-normal text-muted mt-1">{{ selected_class }}</small>{% endif %}{% endblock %}
+{% block list_actions %}
+<div class="d-flex flex-wrap gap-2">
+    {% if title %}
+    <a class="btn btn-outline-secondary" href="{% url 'finance-invoices' %}">All invoices</a>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{% url 'finance-dues' %}">Outstanding dues</a>
+    {% endif %}
+    {% if can_generate %}<a class="btn btn-primary" href="{% url 'finance-billing' %}">Generate invoices</a>{% endif %}
+</div>
+{% endblock %}
+{% block empty_state %}{{ empty_message|default:"No invoices found." }}{% endblock %}
+
+{% block table_heading %}
+<th scope="col" class="ps-3">Invoice</th>
+<th scope="col">Student</th>
+<th scope="col">Academic year</th>
+<th scope="col">Due date</th>
+<th scope="col">Status</th>
+<th scope="col" class="text-end">Base amount</th>
+{% if adjustment %}<th scope="col" class="text-end">{% if adjustment == 'fine_amount' %}Fine{% else %}Concession{% endif %}</th>{% endif %}
+<th scope="col" class="text-end pe-3">Balance due</th>
+{% endblock %}
+
+{% block table_rows %}
+{% for invoice in page %}
+<tr>
+    <th scope="row" class="ps-3 fw-semibold finance-identifier">
+        <a href="{% url 'finance-invoice-detail' invoice.pk %}">{{ invoice.title }}</a>
+        <small class="d-block text-muted fw-normal">{{ invoice.invoice_number }}</small>
+    </th>
+    <td>
+        {{ invoice.student.full_name }}
+        <small class="d-block text-muted">{{ invoice.student.admission_number }}</small>
+    </td>
+    <td class="text-nowrap">{{ invoice.academic_year.name }}</td>
+    <td class="text-nowrap">{{ invoice.due_date|date:"d M Y" }}</td>
+    <td><span class="badge {% if invoice.status == 'PAID' %}bg-light-success text-success{% elif invoice.status == 'PARTIALLY_PAID' %}bg-light-warning text-dark{% elif invoice.status == 'UNPAID' %}bg-light-danger text-danger{% else %}bg-light-secondary text-secondary{% endif %}">{{ invoice.get_status_display }}</span></td>
+    <td class="text-end text-nowrap">₹{{ invoice.total_amount|floatformat:"2g" }}</td>
+    {% if adjustment %}<td class="text-end text-nowrap">₹{% if adjustment == 'fine_amount' %}{{ invoice.fine_amount|floatformat:"2g" }}{% else %}{{ invoice.concession_amount|floatformat:"2g" }}{% endif %}</td>{% endif %}
+    <td class="text-end pe-3 text-nowrap">{% if invoice.status == 'CANCELLED' %}—{% else %}₹{{ invoice.balance_due|floatformat:"2g" }}{% endif %}</td>
+</tr>
+{% endfor %}
+{% endblock %}

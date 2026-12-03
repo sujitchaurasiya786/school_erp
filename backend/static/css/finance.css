@@ -1,0 +1,364 @@
+.finance-workspace .finance-form {
+    max-width: 42rem;
+}
+
+.finance-form input:not([type=hidden]),
+.finance-form select,
+.finance-form textarea {
+    display: block;
+    width: 100%;
+    padding: .55rem .8rem;
+    color: var(--bs-body-color);
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .4rem;
+}
+
+.finance-form input:focus,
+.finance-form select:focus,
+.finance-form textarea:focus {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+
+.finance-workspace .fee-summary {
+    background-color: var(--bs-light);
+    border-radius: .6rem;
+    padding: 1rem;
+}
+
+.finance-workspace .finance-identifier {
+    overflow-wrap: anywhere;
+    max-width: 32ch;
+}
+
+.fee-overview {
+    --fee-ink: #17263a;
+    --fee-muted: #52647b;
+    --fee-border: #dce5ed;
+    --fee-surface: #fff;
+    --fee-spacing: clamp(.75rem, 2vw, 1.25rem);
+    color: var(--fee-ink);
+    container: fee-overview / inline-size;
+    display: grid;
+    gap: clamp(1.5rem, 3.2vw, 2.25rem);
+}
+
+.fee-overview__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem 1.5rem;
+    padding: clamp(1.125rem, 4cqi, 2.25rem);
+    border-radius: 1.25rem;
+    background: linear-gradient(115deg, #15253e 25%, #1d414a 100%);
+    color: #fff;
+}
+
+.fee-overview__heading,
+.fee-overview__actions {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+.fee-overview__heading {
+    min-inline-size: 0;
+    gap: 1rem;
+}
+
+.fee-overview__heading h1 {
+    margin: 0;
+    color: inherit;
+    font-size: clamp(1.625rem, 4cqi, 2.375rem);
+    font-weight: 750;
+    line-height: 1.12;
+    letter-spacing: -.035em;
+}
+
+.fee-overview__heading p {
+    margin: .375rem 0 0;
+    color: #d1e0e9;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.fee-overview__emblem,
+.fee-overview__metric-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    line-height: 1;
+}
+
+.fee-overview__emblem {
+    inline-size: 3.25rem;
+    block-size: 3.25rem;
+    border: 1px solid #587583;
+    border-radius: 1rem;
+    background: #ffffff14;
+    color: #c2f5df;
+    font-size: 1.55rem;
+}
+
+.fee-overview__actions {
+    flex-wrap: wrap;
+}
+
+.fee-overview__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-block-size: 2.75rem;
+    padding: .5rem .875rem;
+    border: 1px solid #6d8796;
+    border-radius: .625rem;
+    color: #fff;
+    font-weight: 650;
+    text-align: center;
+    text-decoration: none;
+}
+
+.fee-overview__action:hover {
+    color: #fff;
+    background: #ffffff1c;
+}
+
+.fee-overview__action--primary {
+    border-color: transparent;
+    background: #b5f1d6;
+    color: #162f2b;
+}
+
+.fee-overview__action--primary:hover {
+    background: #d1fae7;
+    color: #162f2b;
+}
+
+.fee-overview__action:focus-visible {
+    outline: 2px solid #e1fff2;
+    outline-offset: 3px;
+}
+
+.fee-overview__section h2 {
+    margin: 0 0 .875rem;
+    color: var(--fee-ink);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+}
+
+.fee-overview__metrics {
+    display: grid;
+    gap: var(--fee-spacing);
+    margin: 0;
+}
+
+.fee-overview__metric {
+    min-inline-size: 0;
+    border: 1px solid var(--fee-border);
+    border-radius: .9375rem;
+    background: var(--fee-surface);
+    box-shadow: 0 2px 5px rgb(25 45 66 / 5%);
+}
+
+.fee-overview__metric {
+    position: relative;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: .75rem;
+    padding: 1rem;
+}
+
+.fee-overview__metric dt {
+    min-block-size: 2.25rem;
+    padding-inline-end: 2.625rem;
+    color: var(--fee-muted);
+    font-size: .875rem;
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+.fee-overview__metric dd {
+    margin: 0;
+    color: var(--fee-ink);
+    font-size: clamp(1.375rem, 2.8cqi, 1.85rem);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    letter-spacing: -.035em;
+    overflow-wrap: anywhere;
+}
+
+.fee-overview__metric-icon {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    border-radius: .65rem;
+    background: #e9effa;
+    color: #365583;
+    font-size: 1.125rem;
+}
+
+.fee-overview__metric-icon {
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline-end: 1rem;
+}
+
+.fee-overview__metric--collected .fee-overview__metric-icon {
+    background: #e0f5e9;
+    color: #206345;
+}
+
+.fee-overview__metric--outstanding .fee-overview__metric-icon {
+    background: #fbefd9;
+    color: #825016;
+}
+
+.fee-overview__metric--overdue .fee-overview__metric-icon {
+    background: #fae8eb;
+    color: #9e3849;
+}
+
+.fee-overview__class-summary {
+    min-inline-size: 0;
+    padding: clamp(1rem, 2.5cqi, 1.5rem);
+    border: 1px solid var(--fee-border);
+    border-radius: 1rem;
+    background: var(--fee-surface);
+    box-shadow: 0 2px 5px rgb(25 45 66 / 5%);
+}
+
+.fee-overview__table-wrap {
+    position: relative;
+    overflow-x: auto;
+    border: 1px solid var(--fee-border);
+    border-radius: .75rem;
+}
+
+.fee-overview__table {
+    inline-size: 100%;
+    min-inline-size: 44rem;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: .875rem;
+}
+
+.fee-overview__table th,
+.fee-overview__table td {
+    padding: .8rem .875rem;
+    text-align: start;
+    vertical-align: middle;
+}
+
+.fee-overview__table thead th {
+    background: #eef4f8;
+    color: #3b546b;
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .035em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.fee-overview__table tbody tr > * {
+    border-block-start: 1px solid var(--fee-border);
+    background: var(--fee-surface);
+}
+
+.fee-overview__table th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    min-inline-size: 7rem;
+    box-shadow: 1px 0 var(--fee-border);
+}
+
+.fee-overview__table tbody th:first-child {
+    max-inline-size: 13rem;
+    overflow-wrap: anywhere;
+}
+
+.fee-overview__table .fee-overview__number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.fee-overview__table .fee-overview__overdue {
+    color: #9e3849;
+    font-weight: 700;
+}
+
+.fee-overview__table a {
+    color: #225c76;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: .18em;
+}
+
+.fee-overview__table-wrap:focus-visible,
+.fee-overview__table a:focus-visible {
+    outline: 2px solid #326c80;
+    outline-offset: 3px;
+}
+
+.fee-overview__empty {
+    margin: 0;
+    padding: 1rem;
+    border-radius: .625rem;
+    background: #eef4f8;
+    color: var(--fee-muted);
+}
+
+@container fee-overview (width >= 29rem) {
+    .fee-overview__metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container fee-overview (width >= 64rem) {
+    .fee-overview__metrics {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@container fee-overview (width < 29rem) {
+    .fee-overview__actions {
+        inline-size: 100%;
+    }
+
+    .fee-overview__action {
+        flex: 1 1 10rem;
+    }
+
+    .fee-overview__metric {
+        grid-template-rows: auto auto;
+        gap: .375rem;
+    }
+
+    .fee-overview__metric dt {
+        min-block-size: 0;
+    }
+
+    .fee-overview__metric dd {
+        padding-inline-end: 2.625rem;
+    }
+}
+
+@media print {
+    .pc-sidebar, .pc-header, .pc-footer, .swal2-container, .loader-bg {
+        display: none !important;
+    }
+
+    .pc-container, .pc-container .pc-content {
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .finance-workspace .receipt-document {
+        box-shadow: none !important;
+        break-inside: avoid;
+    }
+}

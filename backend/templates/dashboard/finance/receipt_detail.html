@@ -1,0 +1,61 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Payment Receipt | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 d-print-none">
+    <a href="{% url 'finance-receipts' %}" class="d-inline-flex align-items-center gap-1">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i> Payment Receipts
+    </a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">
+        <i class="ti ti-printer me-1" aria-hidden="true"></i> Print receipt
+    </button>
+</div>
+<div class="row g-3">
+    <div class="col-lg-7">
+        <article class="receipt-document card border-0 shadow-sm">
+            <div class="card-body">
+                {% if school_name %}<p class="mb-1 fw-semibold">{{ school_name }}</p>{% endif %}
+                <h1 class="h3 fw-bold mb-1">Payment Receipt</h1>
+                <p class="text-muted text-break">{{ payment.receipt_number }}</p>
+                {% if payment.is_reversed %}
+                <div class="alert alert-danger">
+                    <strong>Reversed payment</strong>
+                    <p class="mb-0">{{ payment.reversal_reason }}</p>
+                </div>
+                {% endif %}
+                <dl class="row mb-0">
+                    <dt class="col-4">Student</dt><dd class="col-8">{{ payment.invoice.student.full_name }}</dd>
+                    <dt class="col-4">Admission no.</dt><dd class="col-8">{{ payment.invoice.student.admission_number }}</dd>
+                    <dt class="col-4">Academic year</dt><dd class="col-8">{{ payment.invoice.academic_year.name }}</dd>
+                    <dt class="col-4">Invoice</dt>
+                    <dd class="col-8 text-break">
+                        {% if can_view_invoice %}<a href="{% url 'finance-invoice-detail' payment.invoice_id %}">{{ payment.invoice.invoice_number }}</a>
+                        {% else %}{{ payment.invoice.invoice_number }}{% endif %}
+                        <span class="d-block text-muted">{{ payment.invoice.title }}</span>
+                    </dd>
+                    <dt class="col-4">Recorded on</dt><dd class="col-8">{{ payment.created_at|date:"d M Y, H:i" }}</dd>
+                    <dt class="col-4">Payment mode</dt><dd class="col-8">{{ payment.get_payment_mode_display }}</dd>
+                    {% if payment.reference_number %}<dt class="col-4">Reference</dt><dd class="col-8 text-break">{{ payment.reference_number }}</dd>{% endif %}
+                </dl>
+                <div class="fee-summary d-flex align-items-center justify-content-between gap-2">
+                    <span class="fw-semibold">Payment amount</span>
+                    <strong class="h4 mb-0">₹{{ payment.amount_paid|floatformat:"2g" }}</strong>
+                </div>
+            </div>
+        </article>
+    </div>
+    {% if form %}
+    <div class="col-lg-5 d-print-none">
+        <form method="post" class="finance-form card border-0 shadow-sm">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Reverse Payment</h2>
+                {% csrf_token %}
+                {% include 'dashboard/finance/fields.html' %}
+                {% if not payment.is_reversed %}<button type="submit" class="btn btn-outline-danger">Reverse payment</button>{% endif %}
+            </div>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

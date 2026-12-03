@@ -12,10 +12,8 @@ urlpatterns = [
     path('roles/<int:pk>/edit/', role_edit_view, name='rbac-role-edit'),
     path('roles/<int:pk>/delete/', role_delete_view, name='rbac-role-delete'),
     path('assignments/<int:assignment_id>/revoke/', role_revoke_assignment_view, name='rbac-revoke-assignment'),
-
     # Permissions Explorer
     path('permissions/', permissions_list_view, name='rbac-permissions-list'),
-
     # User Directory & Role Assignment
     path('users/', users_list_view, name='identity-users-list'),
 ]

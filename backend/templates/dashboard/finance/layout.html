@@ -1,0 +1,12 @@
+{% extends 'dashboard/base.html' %}
+{% load static %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{% static 'css/finance.css' %}">
+{% endblock %}
+
+{% block admin %}
+<div class="finance-workspace">
+    {% block finance_content %}{% endblock %}
+</div>
+{% endblock %}

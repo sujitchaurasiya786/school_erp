@@ -412,11 +412,32 @@ PERMISSION_REGISTRY = [
         "description": "View student invoices and outstanding dues.",
     },
     {
+        "codename": "finance.invoice.manage",
+        "module": "finance",
+        "action": "change",
+        "name": "Manage Invoices",
+        "description": "Issue invoices and edit their title and due date with school-wide access.",
+    },
+    {
+        "codename": "finance.payment.view",
+        "module": "finance",
+        "action": "view",
+        "name": "View Payment Receipts",
+        "description": "View recorded offline payments and their receipts.",
+    },
+    {
         "codename": "finance.payment.record",
         "module": "finance",
         "action": "add",
         "name": "Record Payments",
         "description": "Record offline fee payments and generate receipts.",
+    },
+    {
+        "codename": "finance.payment.reverse",
+        "module": "finance",
+        "action": "change",
+        "name": "Reverse Payments",
+        "description": "Record an audited reversal of an incorrect offline payment.",
     },
     {
         "codename": "finance.concession.approve",

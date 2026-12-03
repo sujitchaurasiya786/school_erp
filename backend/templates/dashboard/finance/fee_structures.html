@@ -1,0 +1,33 @@
+{% extends 'dashboard/finance/list.html' %}
+
+{% block title %}{{ title|default:"Fee Structures" }} | School ERP{% endblock %}
+{% block list_heading %}{{ title|default:"Fee Structures" }}{% endblock %}
+{% block list_actions %}
+{% if can_manage %}<a class="btn btn-primary" href="{% url 'finance-fee-structure-create' %}">Add fee structure</a>{% endif %}
+{% if can_generate %}<a class="btn btn-outline-primary" href="{% url 'finance-billing' %}">Generate invoices</a>{% endif %}
+{% endblock %}
+{% block empty_state %}No fee structures found.{% endblock %}
+
+{% block table_heading %}
+<th scope="col" class="ps-3">Fee head</th>
+<th scope="col">Academic year</th>
+<th scope="col">Class</th>
+<th scope="col">Frequency</th>
+<th scope="col" class="text-end pe-3">Amount</th>
+{% if can_manage %}<th scope="col" class="text-end pe-3">Actions</th>{% endif %}
+{% endblock %}
+
+{% block table_rows %}
+{% for structure in page %}
+<tr>
+    <th scope="row" class="ps-3 fw-semibold">{{ structure.fee_head.name }}</th>
+    <td>{{ structure.academic_year.name }}</td>
+    <td>{{ structure.class_name }}</td>
+    <td>{{ structure.get_frequency_display }}</td>
+    <td class="text-end pe-3 text-nowrap">₹{{ structure.amount|floatformat:"2g" }}</td>
+    {% if can_manage %}
+    <td class="text-end pe-3"><a class="btn btn-sm btn-outline-secondary" href="{% url 'finance-fee-structure-edit' structure.pk %}" aria-label="Edit {{ structure.fee_head.name }} for {{ structure.class_name }}">Edit</a></td>
+    {% endif %}
+</tr>
+{% endfor %}
+{% endblock %}

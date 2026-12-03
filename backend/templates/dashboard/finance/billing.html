@@ -1,0 +1,41 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Generate Invoices | School ERP{% endblock %}
+
+{% block finance_content %}
+<a href="{% url back_url %}" class="d-inline-flex align-items-center gap-1 mb-2">
+    <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
+</a>
+<h1 class="h3 fw-bold mb-4">Generate Invoices</h1>
+<div class="row g-3">
+    <div class="col-lg-7">
+        <form method="post" class="finance-form card border-0 shadow-sm">
+            <div class="card-body">
+                {% csrf_token %}
+                {% include 'dashboard/finance/fields.html' %}
+                <button class="btn btn-outline-primary" type="submit" name="action" value="preview">Preview invoices</button>
+                {% if preview and new_count %}
+                <input type="hidden" name="preview" value="{{ preview }}">
+                <button class="btn btn-primary" type="submit" name="action" value="generate">Generate {{ new_count }} invoice{{ new_count|pluralize }}</button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+    {% if preview %}
+    <div class="col-lg-5">
+        <section class="card border-0 shadow-sm" aria-labelledby="preview-title">
+            <div class="card-body">
+                <h2 id="preview-title" class="h5 mb-3">Billing preview</h2>
+                <dl class="mb-0">
+                    <dt>Period starts</dt><dd>{{ period|date:"M Y" }}</dd>
+                    <dt>Fee per student</dt><dd>₹{{ fee|floatformat:"2g" }}</dd>
+                    <dt>New invoices</dt><dd>{{ new_count }}</dd>
+                    <dt>Already billed</dt><dd>{{ existing_count }}</dd>
+                    <dt>Total to bill</dt><dd class="mb-0">₹{{ subtotal|floatformat:"2g" }}</dd>
+                </dl>
+            </div>
+        </section>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

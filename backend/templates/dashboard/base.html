@@ -4,7 +4,7 @@
 <!-- [Head] start -->
 
 <head>
-  <title>Admin Dashboard</title>
+  <title>{% block title %}Admin Dashboard{% endblock %}</title>
   <!-- [Meta] -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0, minimal-ui">
@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="{% static 'admin/assets/css/style-preset.css' %}">
   <!-- Custom CSS -->
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  {% block page_styles %}{% endblock %}
 
 </head>
 <!-- [Head] end -->

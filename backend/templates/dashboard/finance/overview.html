@@ -1,0 +1,106 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}{% if reports %}Fee Reports{% else %}Fee Overview{% endif %} | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti ti-wallet"></i></span>
+            <div>
+                <h1>{% if reports %}Fee Reports{% else %}Fee Overview{% endif %}</h1>
+                {% if can_view_invoices %}
+                <p>{% if current_year %}Academic year {{ current_year.name }}{% else %}All academic years{% endif %}</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if can_view_invoices or can_generate %}
+        <div class="fee-overview__actions">
+            {% if can_view_invoices %}
+            <a class="fee-overview__action fee-overview__action--primary" href="{% url 'finance-invoices' %}">
+                <i class="ti ti-wallet" aria-hidden="true"></i>
+                {% if request.user.user_type == 'PARENT' or request.user.user_type == 'STUDENT' %}View invoices{% else %}Collect fee{% endif %}
+            </a>
+            <a class="fee-overview__action" href="{% url 'finance-defaulters' %}">
+                <i class="ti ti-clock" aria-hidden="true"></i> Defaulters
+            </a>
+            {% if reports %}
+            <a class="fee-overview__action" href="{% url 'finance-overview' %}">Overview</a>
+            {% else %}
+            <a class="fee-overview__action" href="{% url 'finance-reports' %}">Reports</a>
+            {% endif %}
+            {% elif can_generate %}
+            <a class="fee-overview__action fee-overview__action--primary" href="{% url 'finance-billing' %}">
+                <i class="ti ti-plus" aria-hidden="true"></i> Generate invoices
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </header>
+
+    {% if can_view_invoices %}
+    <section class="fee-overview__section" aria-labelledby="fee-summary-heading">
+        <h2 id="fee-summary-heading">Fee summary</h2>
+        <dl class="fee-overview__metrics">
+            <div class="fee-overview__metric fee-overview__metric--collected">
+                <dt>Net collected <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-wallet"></i></span></dt>
+                <dd>₹{{ totals.collected|floatformat:"2g" }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--outstanding">
+                <dt>Outstanding balance <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-coin"></i></span></dt>
+                <dd>₹{{ totals.outstanding|floatformat:"2g" }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--overdue">
+                <dt>Overdue invoices <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-alert-circle"></i></span></dt>
+                <dd>{{ totals.overdue_count }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--invoices">
+                <dt>Invoices <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-file-invoice"></i></span></dt>
+                <dd>{{ totals.invoice_count }}</dd>
+            </div>
+        </dl>
+    </section>
+    {% endif %}
+
+    {% if can_view_invoices %}
+    <section class="fee-overview__section fee-overview__class-summary" aria-labelledby="fee-class-heading">
+        <h2 id="fee-class-heading">By class</h2>
+        {% if class_rows %}
+        <div class="fee-overview__table-wrap" role="region" tabindex="0" aria-labelledby="fee-class-heading">
+            <table class="fee-overview__table">
+                <thead>
+                    <tr>
+                        <th scope="col">Class</th>
+                        <th scope="col" class="fee-overview__number">Students billed</th>
+                        <th scope="col" class="fee-overview__number">Billed</th>
+                        <th scope="col" class="fee-overview__number">Collected</th>
+                        <th scope="col" class="fee-overview__number">Collected %</th>
+                        <th scope="col" class="fee-overview__number">Overdue</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in class_rows %}
+                    <tr>
+                        <th scope="row">{{ row.billing_class|default:"Unassigned class" }}</th>
+                        <td class="fee-overview__number">{{ row.students|floatformat:"0g" }}</td>
+                        <td class="fee-overview__number">₹{{ row.billed|floatformat:"2g" }}</td>
+                        <td class="fee-overview__number">₹{{ row.collected|floatformat:"2g" }}</td>
+                        <td class="fee-overview__number">{% if row.percentage is not None %}{{ row.percentage|floatformat:"1" }}%{% else %}—{% endif %}</td>
+                        <td class="fee-overview__number{% if row.overdue > 0 %} fee-overview__overdue{% endif %}">₹{{ row.overdue|floatformat:"2g" }}</td>
+                        <td>
+                            <a href="{% url 'finance-defaulters' %}?{% if current_year %}year={{ current_year.pk }}&amp;{% endif %}{% if row.billing_class %}class={{ row.billing_class|urlencode:'' }}{% else %}unassigned=1{% endif %}" aria-label="Defaulters for {{ row.billing_class|default:'unassigned class' }}">Defaulters</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="fee-overview__empty">No invoices to report for this period.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

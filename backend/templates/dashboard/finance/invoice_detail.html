@@ -1,0 +1,83 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Student Invoice | School ERP{% endblock %}
+
+{% block finance_content %}
+<a href="{% url 'finance-invoices' %}" class="d-inline-flex align-items-center gap-1 mb-2">
+    <i class="ti ti-arrow-left" aria-hidden="true"></i> Student Invoices
+</a>
+<h1 class="h3 fw-bold mb-1">{{ invoice.title }}</h1>
+<p class="text-muted text-break mb-4">{{ invoice.invoice_number }} · {{ invoice.academic_year.name }}</p>
+{% if adjustments %}
+<div class="d-flex flex-wrap gap-2 mb-4">
+    {% for kind, title in adjustments %}
+    {% if kind == 'concession' %}
+    <a class="btn btn-outline-secondary" href="{% url 'finance-invoice-concession' invoice.pk %}">{{ title }}</a>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{% url 'finance-invoice-fine' invoice.pk %}">{{ title }}</a>
+    {% endif %}
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <section class="card border-0 shadow-sm" aria-labelledby="invoice-summary">
+            <div class="card-body">
+                <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                    <div>
+                        <h2 id="invoice-summary" class="h5 mb-1">{{ invoice.student.full_name }}</h2>
+                        <p class="text-muted mb-0">{{ invoice.student.admission_number }}</p>
+                    </div>
+                    <span class="badge bg-light-primary text-primary">{{ invoice.get_status_display }}</span>
+                </div>
+                <dl class="row mb-0">
+                    <dt class="col-7">Due date</dt><dd class="col-5 text-end">{{ invoice.due_date|date:"d M Y" }}</dd>
+                    <dt class="col-7">Base amount</dt><dd class="col-5 text-end">₹{{ invoice.total_amount|floatformat:"2g" }}</dd>
+                    <dt class="col-7">Concession</dt><dd class="col-5 text-end">₹{{ invoice.concession_amount|floatformat:"2g" }}</dd>
+                    <dt class="col-7">Fine</dt><dd class="col-5 text-end">₹{{ invoice.fine_amount|floatformat:"2g" }}</dd>
+                    <dt class="col-7">Net paid</dt><dd class="col-5 text-end">₹{{ invoice.paid_amount|floatformat:"2g" }}</dd>
+                </dl>
+                {% if invoice.status != 'CANCELLED' %}
+                <div class="fee-summary d-flex align-items-center justify-content-between gap-2">
+                    <span class="fw-semibold">Balance due</span>
+                    <strong class="h4 mb-0">₹{{ invoice.balance_due|floatformat:"2g" }}</strong>
+                </div>
+                {% endif %}
+            </div>
+        </section>
+        {% if can_view_payments %}
+        <section class="card border-0 shadow-sm" aria-labelledby="payment-history">
+            <div class="card-body">
+                <h2 id="payment-history" class="h5 mb-3">Payment history</h2>
+                <ul class="list-group list-group-flush">
+                    {% for payment in payments %}
+                    <li class="list-group-item px-0 d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <a class="text-break" href="{% url 'finance-receipt-detail' payment.pk %}">{{ payment.receipt_number }}</a>
+                            <span class="d-block small text-muted">{{ payment.created_at|date:"d M Y" }} · {{ payment.get_payment_mode_display }}</span>
+                        </div>
+                        <div class="text-end">₹{{ payment.amount_paid|floatformat:"2g" }}{% if payment.is_reversed %}<span class="d-block small text-danger">Reversed</span>{% endif %}</div>
+                    </li>
+                    {% empty %}
+                    <li class="list-group-item px-0 text-muted">No receipts for this invoice.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </section>
+        {% endif %}
+    </div>
+    {% if form %}
+    <div class="col-lg-5">
+        <form method="post" class="finance-form card border-0 shadow-sm">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Collect Payment</h2>
+                {% csrf_token %}
+                {% include 'dashboard/finance/fields.html' %}
+                <button type="submit" class="btn btn-primary">Record payment</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

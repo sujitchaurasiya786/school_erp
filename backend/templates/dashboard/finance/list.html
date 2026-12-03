@@ -1,0 +1,77 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block finance_content %}
+<div class="container-fluid px-0">
+    <a href="{% url 'finance-overview' %}" class="d-inline-flex align-items-center gap-1 mb-2">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i> Fee Overview
+    </a>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+        <h1 id="finance-list-title" class="h3 fw-bold mb-0">{% block list_heading %}{% endblock %}</h1>
+        {% block list_actions %}{% endblock %}
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-body border-bottom">
+            <form method="get" class="row align-items-end g-3">
+                {% for name, value in fixed_filters.items %}
+                <input type="hidden" name="{{ name }}" value="{{ value }}">
+                {% endfor %}
+                <div class="col-12 col-md-5">
+                    <label for="fee-search" class="form-label">{{ search_label }}</label>
+                    <input id="fee-search" type="search" name="q" value="{{ search }}" maxlength="100" class="form-control">
+                </div>
+                {% if filter_choices %}
+                <div class="col-12 col-md-3">
+                    <label for="fee-filter" class="form-label">{{ filter_label }}</label>
+                    <select id="fee-filter" name="filter" class="form-select">
+                        <option value="">All</option>
+                        {% for value, label in filter_choices %}
+                        <option value="{{ value }}"{% if selected_filter == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                {% if date_filter %}
+                <div class="col-12 col-sm-auto">
+                    <label for="fee-date" class="form-label">Recorded date</label>
+                    <input id="fee-date" type="date" name="date" value="{{ date_filter|date:'Y-m-d' }}" class="form-control">
+                </div>
+                {% endif %}
+                <div class="col-auto d-flex gap-2">
+                    <button class="btn btn-primary" type="submit">Search</button>
+                    {% if search or selected_filter or fixed_filters %}
+                    <a class="btn btn-outline-secondary" href="{% url request.resolver_match.url_name %}">Clear</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
+        {% if page.object_list %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="finance-list-title">
+            <table class="table table-hover align-middle mb-0" aria-labelledby="finance-list-title">
+                <thead class="table-light">
+                    <tr>{% block table_heading %}{% endblock %}</tr>
+                </thead>
+                <tbody>{% block table_rows %}{% endblock %}</tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="card-body text-center text-muted mb-0 py-5">{% block empty_state %}{% endblock %}</p>
+        {% endif %}
+
+        {% if page.has_other_pages %}
+        <nav class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2" aria-label="Results pages">
+            <span class="small text-muted">{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+            <div class="d-flex gap-2">
+                {% if page.has_previous %}
+                <a class="btn btn-sm btn-outline-secondary" rel="prev" href="{% querystring page=page.previous_page_number %}">Previous</a>
+                {% endif %}
+                {% if page.has_next %}
+                <a class="btn btn-sm btn-outline-secondary" rel="next" href="{% querystring page=page.next_page_number %}">Next</a>
+                {% endif %}
+            </div>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

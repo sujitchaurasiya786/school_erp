@@ -292,49 +292,54 @@
              5. Finance (SRS §3.5)
              Active Module: Finance
              =============================================================== -->
-        {% if request.user.is_superuser or request.user|has_any_perm:'finance.fee_structure.view,finance.invoice.view,finance.payment.record,finance.report.export' %}
-        <li class="pc-item pc-hasmenu" role="none">
-          <a href="#!" class="pc-link" role="menuitem" aria-expanded="false">
-            <span class="pc-micon"><i class="ti ti-currency-rupee" aria-hidden="true"></i></span>
-            <span class="pc-mtext">Finance</span>
+        {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions or 'finance.payment.view' in user_permissions or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+        {% nav_group_active '' '/dashboard/finance/' as finance_active %}
+        <li class="pc-item pc-hasmenu fee-sidebar {{ finance_active }}" role="none">
+          <a href="#!" class="pc-link" role="menuitem" aria-expanded="{% if finance_active %}true{% else %}false{% endif %}">
+            <span class="pc-micon"><i class="ti ti-wallet" aria-hidden="true"></i></span>
+            <span class="pc-mtext">Fees</span>
             <span class="pc-arrow"><i class="ti ti-chevron-right" aria-hidden="true"></i></span>
           </a>
-          <ul class="pc-submenu" role="menu">
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-coin me-2" aria-hidden="true"></i> Fee Heads
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-file-dollar me-2" aria-hidden="true"></i> Fee Structures
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-receipt-2 me-2" aria-hidden="true"></i> Student Invoices
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-wallet me-2" aria-hidden="true"></i> Fee Collection
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-discount-2 me-2" aria-hidden="true"></i> Concessions
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-arrow-back-up me-2" aria-hidden="true"></i> Refunds
-              </a>
-            </li>
-            <li class="pc-item" role="none">
-              <a class="pc-link" href="#!" role="menuitem">
-                <i class="ti ti-alert-circle me-2" aria-hidden="true"></i> Dues Reports
-              </a>
-            </li>
+          <ul class="pc-submenu" role="menu" aria-label="Fees">
+            {% include 'dashboard/finance/nav_item.html' with route='finance-overview' label='Overview' request=request only %}
+            {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions %}
+            {% if request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-invoices' active_names='finance-invoices,finance-invoice-detail,finance-billing' label='Collect fee' request=request only %}
+            {% endif %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-defaulters' active_names='finance-defaulters,finance-dues' label='Defaulters' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.payment.view' in user_permissions %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-receipts' active_names='finance-receipts,finance-receipt-detail' label='Receipts' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-fee-structures' active_names='finance-fee-structures,finance-fee-structure-create,finance-fee-structure-edit' label='Fee structure' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-concessions' active_names='finance-concessions,finance-invoice-concession' label='Concessions' request=request only %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-fines' active_names='finance-fines,finance-invoice-fine' label='Charges & fines' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.payment.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-cheques' label='Cheques' request=request only %}
+            {% endif %}
+            {% if request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with label='Promises to pay' only %}
+            {% include 'dashboard/finance/nav_item.html' with label='Online payments & links' only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-fee-templates' label='Fee templates' request=request only %}
+            {% endif %}
+            {% if request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with label='Refunds' only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.payment.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-day-book' label='Day book' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-reports' label='Reports' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-fee-heads' active_names='finance-fee-heads,finance-fee-head-create,finance-fee-head-edit' label='Fee settings' request=request only %}
+            {% endif %}
           </ul>
         </li>
         {% endif %}

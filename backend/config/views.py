@@ -3,14 +3,17 @@ from django.contrib import messages
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from apps.academics.models import ClassSubject, SchoolClass, Section, TimetableSlot
 from apps.admissions.models import AdmissionApplication
 from apps.attendance.models import AttendanceStatus, Holiday, StaffDailyAttendance, StudentDailyAttendance
 from apps.examinations.models import Assessment, ExamMark
-from apps.finance.models import StudentInvoice
+from apps.finance.access import (
+    filter_student_finance, finance_scopes, has_global_scope, own_finance_students,
+)
+from apps.finance.models import InvoiceStatus, StudentInvoice
 from apps.helpdesk.models import Ticket, TicketStatus
 from apps.hrms.models import StaffProfile
 from apps.identity.models import UserType
@@ -623,22 +626,31 @@ def student_dashboard_view(request):
             })
 
     # 5. NOTICES, LIBRARY, AND FEE STATUS
-    from apps.rbac.services import RBACService
-    can_view_student_finance = (
-        request.user.is_superuser
-        or request.user.user_type in [UserType.STUDENT, UserType.PARENT]
-        or RBACService.has_permission(request.user, 'finance.invoice.view')
-    )
+    can_view_student_finance = False
     invoices_list = []
     total_balance_due = 0
-    if student and current_year and can_view_student_finance:
+    if student and current_year:
         invoices = StudentInvoice.objects.filter(
             student=student,
             academic_year=current_year
-        ).order_by('-created_at')[:4]
-        for inv in invoices:
-            total_balance_due += inv.balance_due
-            invoices_list.append(inv)
+        ).exclude(status=InvoiceStatus.CANCELLED)
+        scopes = finance_scopes(request.user, 'finance.invoice.view')
+        owns_student = (
+            request.user.is_active and not request.user.must_change_password
+            and request.user.user_type in (UserType.STUDENT, UserType.PARENT)
+            and own_finance_students(request.user).filter(pk=student.pk).exists()
+        )
+        if not owns_student:
+            invoices = filter_student_finance(
+                invoices, scopes, user=request.user,
+                student_field='student_id', year_field='academic_year_id',
+            )
+        invoices_list = list(invoices.order_by('-created_at')[:4])
+        can_view_student_finance = owns_student or has_global_scope(scopes) or bool(invoices_list)
+        if can_view_student_finance:
+            total_balance_due = invoices.aggregate(
+                balance=Sum(F('total_amount') + F('fine_amount') - F('paid_amount') - F('concession_amount')),
+            )['balance'] or 0
 
     borrowed_books = []
     if request.user.is_authenticated:

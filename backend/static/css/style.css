@@ -328,6 +328,29 @@ body.auth-body {
     font-weight: 600;
 }
 
+.pc-sidebar .fee-sidebar .pc-submenu .pc-link {
+    gap: .65rem;
+}
+
+.fee-sidebar__dot {
+    flex: 0 0 .375rem;
+    block-size: .375rem;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .55;
+}
+
+.fee-sidebar .active .fee-sidebar__dot {
+    opacity: 1;
+}
+
+.pc-sidebar .fee-sidebar .pc-submenu .fee-sidebar__unavailable {
+    color: #64748b;
+    cursor: default;
+    background: transparent;
+    transform: none;
+}
+
 .pc-sidebar .pc-navbar > .pc-item.pc-caption {
     padding: 16px 22px 6px;
     margin-top: 4px;

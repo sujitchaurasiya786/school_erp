@@ -76,6 +76,7 @@ urlpatterns = [
     path('dashboard/attendance/', include('apps.attendance.web_urls')),
     path('dashboard/admissions/', include('apps.admissions.web_urls')),
     path('dashboard/students/', include('apps.students.web_urls')),
+    path('dashboard/finance/', include('apps.finance.web_urls')),
     path('dashboard/users/', users_list_view, name='identity-users-direct'),
     path('api/v1/', include(api_v1_patterns)),
     path('media/<path:file_path>', serve_private_media, name='private-media'),

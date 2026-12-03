@@ -1,0 +1,17 @@
+{% load rbac_tags %}
+{% if route %}
+{% nav_active active_names|default:route as active %}
+<li class="pc-item {{ active }}" role="none">
+    <a class="pc-link" href="{% url route %}" role="menuitem"{% if active %} aria-current="page"{% endif %}>
+        <span class="fee-sidebar__dot" aria-hidden="true"></span>
+        {{ label }}
+    </a>
+</li>
+{% else %}
+<li class="pc-item" role="none">
+    <span class="pc-link fee-sidebar__unavailable" role="menuitem" aria-disabled="true" title="Feature unavailable">
+        <span class="fee-sidebar__dot" aria-hidden="true"></span>
+        {{ label }}
+    </span>
+</li>
+{% endif %}

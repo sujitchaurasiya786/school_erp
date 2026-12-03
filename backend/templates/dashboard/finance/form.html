@@ -1,0 +1,17 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}{{ title }} | School ERP{% endblock %}
+
+{% block finance_content %}
+<a href="{% if back_pk %}{% url back_url back_pk %}{% else %}{% url back_url %}{% endif %}" class="d-inline-flex align-items-center gap-1 mb-2">
+    <i class="ti ti-arrow-left" aria-hidden="true"></i> {% if back_pk %}Back to invoice{% else %}Back to fee setup{% endif %}
+</a>
+<h1 class="h3 fw-bold mb-4">{{ title }}</h1>
+<form method="post" class="finance-form card border-0 shadow-sm">
+    <div class="card-body">
+        {% csrf_token %}
+        {% include 'dashboard/finance/fields.html' %}
+        <button class="btn btn-primary" type="submit">Save</button>
+    </div>
+</form>
+{% endblock %}

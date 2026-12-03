@@ -1,0 +1,28 @@
+{% extends 'dashboard/finance/list.html' %}
+
+{% block title %}Fee Heads | School ERP{% endblock %}
+{% block list_heading %}Fee Heads{% endblock %}
+{% block list_actions %}
+{% if can_manage %}<a class="btn btn-primary" href="{% url 'finance-fee-head-create' %}">Add fee head</a>{% endif %}
+{% endblock %}
+{% block empty_state %}No fee heads found.{% endblock %}
+
+{% block table_heading %}
+<th scope="col" class="ps-3">Name</th>
+<th scope="col">Code</th>
+<th scope="col" class="pe-3">Description</th>
+{% if can_manage %}<th scope="col" class="text-end pe-3">Actions</th>{% endif %}
+{% endblock %}
+
+{% block table_rows %}
+{% for head in page %}
+<tr>
+    <th scope="row" class="ps-3 fw-semibold">{{ head.name }}</th>
+    <td>{{ head.code }}</td>
+    <td class="pe-3 text-break">{{ head.description|default:"—" }}</td>
+    {% if can_manage %}
+    <td class="text-end pe-3"><a class="btn btn-sm btn-outline-secondary" href="{% url 'finance-fee-head-edit' head.pk %}" aria-label="Edit {{ head.name }}">Edit</a></td>
+    {% endif %}
+</tr>
+{% endfor %}
+{% endblock %}
