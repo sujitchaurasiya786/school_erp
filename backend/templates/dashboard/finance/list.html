@@ -16,6 +16,7 @@
                 {% for name, value in fixed_filters.items %}
                 <input type="hidden" name="{{ name }}" value="{{ value }}">
                 {% endfor %}
+                {% block filter_fields %}{% endblock %}
                 <div class="col-12 col-md-5">
                     <label for="fee-search" class="form-label">{{ search_label }}</label>
                     <input id="fee-search" type="search" name="q" value="{{ search }}" maxlength="100" class="form-control">
@@ -38,8 +39,8 @@
                 </div>
                 {% endif %}
                 <div class="col-auto d-flex gap-2">
-                    <button class="btn btn-primary" type="submit">Search</button>
-                    {% if search or selected_filter or fixed_filters %}
+                    <button class="btn btn-primary" type="submit">{% if filter_form %}Filter{% else %}Search{% endif %}</button>
+                    {% if search or selected_filter or fixed_filters or filter_form.has_changed %}
                     <a class="btn btn-outline-secondary" href="{% url request.resolver_match.url_name %}">Clear</a>
                     {% endif %}
                 </div>

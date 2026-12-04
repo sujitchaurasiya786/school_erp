@@ -3,7 +3,8 @@ from decimal import Decimal
 from django import forms
 
 from apps.academics.models import SchoolClass
-from apps.finance.models import FeeHead, FeeStructure, PaymentMode
+from apps.finance.models import FeeFrequency, FeeHead, FeeStructure, PaymentMode
+from apps.school_config.models import AcademicYear
 
 
 class FeeHeadForm(forms.ModelForm):
@@ -22,12 +23,27 @@ class FeeStructureForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        names = list(SchoolClass.objects.order_by('name').values_list('name', flat=True))
+        names = list(SchoolClass.objects.order_by('order', 'name').values_list('name', flat=True))
         if self.instance.pk and self.instance.class_name not in names:
             names.append(self.instance.class_name)
         self.fields['class_name'] = forms.ChoiceField(
             label='Class', choices=[('', 'Select a class'), *((name, name) for name in names)],
         )
+
+
+class FeeStructureFilterForm(forms.Form):
+    academic_year = forms.ModelChoiceField(queryset=AcademicYear.objects.all(), required=False, empty_label='All')
+    class_name = forms.ChoiceField(label='Class', required=False)
+    fee_head = forms.ModelChoiceField(queryset=FeeHead.objects.order_by('name'), required=False, empty_label='All')
+    frequency = forms.ChoiceField(choices=[('', 'All'), *FeeFrequency.choices], required=False)
+
+    def __init__(self, *args, queryset, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Use visible structure names so staff can also filter older class names.
+        names = queryset.order_by('class_name').values_list('class_name', flat=True).distinct()
+        self.fields['class_name'].choices = [('', 'All'), *((name, name) for name in names if name)]
+        for field in self.fields.values():
+            field.widget.attrs['class'] = 'form-select'
 
 
 class BillingForm(forms.Form):

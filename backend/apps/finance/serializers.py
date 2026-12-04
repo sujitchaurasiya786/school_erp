@@ -17,11 +17,16 @@ class FeeStructureSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeeStructure
         fields = ['id', 'academic_year', 'class_name', 'fee_head', 'fee_head_name', 'amount', 'frequency']
-        extra_kwargs = {'amount': {'min_value': Decimal('0.00')}}
+        extra_kwargs = {
+            'amount': {'min_value': Decimal('0.00')},
+            'class_name': {'trim_whitespace': False},
+        }
 
     def validate_class_name(self, value):
+        if self.instance is not None and value == self.instance.class_name:
+            return value
         try:
-            return SchoolClass.objects.get(name=value).name
+            return SchoolClass.objects.get(name=value.strip()).name
         except SchoolClass.DoesNotExist as exc:
             raise serializers.ValidationError('Select an existing school class.') from exc
 

@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
@@ -8,7 +9,8 @@ from rest_framework.test import APIClient
 
 from apps.academics.models import SchoolClass, Section, Stream
 from apps.audit.models import AuditAction, AuditLog
-from apps.finance.models import FeeHead, FeeStructure, InvoiceStatus, StudentInvoice
+from apps.finance.models import FeeFrequency, FeeHead, FeeStructure, InvoiceStatus, StudentInvoice
+from apps.finance.serializers import FeeStructureSerializer
 from apps.finance.services import FinanceService
 from apps.identity.models import User, UserType
 from apps.rbac.models import Permission, Role, ScopeType, UserRoleAssignment
@@ -236,6 +238,110 @@ class FinanceTests(TestCase):
         self.assertTrue(AuditLog.objects.filter(
             actor=self.admin, module='finance', entity_type='FeeStructure', action=AuditAction.CREATE,
         ).exists())
+        self.assertEqual(self.api.post(structures_url, payload).status_code, 400)
+        with patch.object(FeeStructureSerializer, 'get_validators', return_value=[]):
+            response = self.api.post(structures_url, payload)
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(FeeStructure.objects.count(), 1)
+
+    def test_dashboard_class_eight_tuition_workflow(self):
+        accountant = User.objects.create_user(username='accountant', email='accountant@example.com')
+        viewer = User.objects.create_user(username='fee_viewer', email='fee_viewer@example.com')
+        self.grant(accountant, 'finance.fee_structure.view')
+        self.grant(accountant, 'finance.fee_structure.manage', action='change')
+        UserRoleAssignment.objects.create(
+            user=viewer, role=Role.objects.get(code='finance-fee_structure-view'),
+            scope_type=ScopeType.CLASS, scope_id=SchoolClass.objects.create(name='Class 8', code='CL-8').pk,
+        )
+        SchoolClass.objects.create(name='Class 9', code='CL-9')
+        tuition = FeeHead.objects.create(name='Tuition', code='TUITION')
+        exam = FeeHead.objects.create(name='Exam', code='EXAM')
+        previous_year = AcademicYear.objects.create(
+            name='2025-2026', start_date=date(2025, 4, 1), end_date=date(2026, 3, 31),
+        )
+        list_url = reverse('finance-fee-structures')
+        create_url = reverse('finance-fee-structure-create')
+        filters = {
+            'academic_year': self.year.pk, 'class_name': 'Class 8', 'fee_head': tuition.pk,
+            'frequency': FeeFrequency.MONTHLY,
+        }
+        payload = {**filters, 'amount': '1500.00'}
+        self.client.force_login(accountant)
+        form = self.client.get(create_url).context['form']
+        self.assertIn(('Class 8', 'Class 8'), form.fields['class_name'].choices)
+        self.assertEqual(set(value for value, _ in form.fields['frequency'].choices), set(FeeFrequency.values))
+        for amount in ('-1.00', '1.001', '100000000.00', 'NaN'):
+            with self.subTest(amount=amount):
+                response = self.client.post(create_url, {**payload, 'amount': amount})
+                self.assertTrue(response.context['form'].has_error('amount'))
+        self.assertRedirects(self.client.post(create_url, payload), list_url)
+        structure = FeeStructure.objects.get()
+
+        for year, class_name, head in (
+            (previous_year, 'Class 8', tuition), (self.year, 'Class 9', tuition), (self.year, 'Class 8', exam),
+        ):
+            FeeStructure.objects.create(academic_year=year, class_name=class_name, fee_head=head, amount=2000)
+        response = self.client.get(list_url, filters)
+        self.assertContains(response, '₹1,500.00')
+        self.assertEqual(list(response.context['page']), [structure])
+        self.assertContains(self.client.get(list_url, {**filters, 'frequency': FeeFrequency.ANNUAL}),
+                            'No fee structures found.')
+
+        duplicate = self.client.post(create_url, {**payload, 'frequency': FeeFrequency.QUARTERLY})
+        self.assertTrue(duplicate.context['form'].has_error('__all__', 'unique_together'))
+        edit_url = reverse('finance-fee-structure-edit', args=[structure.pk])
+        self.assertContains(self.client.get(edit_url), '1500.00')
+        duplicate_edit = self.client.post(edit_url, {**payload, 'fee_head': exam.pk})
+        self.assertTrue(duplicate_edit.context['form'].has_error('__all__', 'unique_together'))
+        self.assertRedirects(self.client.post(edit_url, {**payload, 'amount': '1600.00'}), list_url)
+
+        self.client.force_login(viewer)
+        response = self.client.get(list_url)
+        self.assertContains(response, '₹1,600.00')
+        self.assertNotContains(response, 'Class 9')
+        self.assertNotContains(response, 'Add fee structure')
+        self.assertNotContains(response, edit_url)
+        self.assertEqual(self.client.post(create_url, payload).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, payload).status_code, 403)
+        self.api.force_authenticate(viewer)
+        self.assertEqual(self.api.post(reverse('fee-structure-list'), payload).status_code, 403)
+        self.assertEqual(self.api.patch(reverse('fee-structure-detail', args=[structure.pk]), payload).status_code, 403)
+        self.assertEqual(FeeStructure.objects.count(), 4)
+        structure.refresh_from_db()
+        self.assertEqual(structure.amount, Decimal('1600.00'))
+        logs = AuditLog.objects.filter(actor=accountant, entity_type='FeeStructure', entity_id=str(structure.pk))
+        self.assertEqual(logs.count(), 2)
+        self.assertEqual(logs.get(action=AuditAction.CREATE).changes['amount'], {'before': None, 'after': '1500.00'})
+        self.assertEqual(logs.get(action=AuditAction.UPDATE).changes['amount'], {'before': '1500.00', 'after': '1600.00'})
+
+    def test_legacy_class_name_remains_filterable_and_editable(self):
+        self.client.force_login(self.admin)
+        self.api.force_authenticate(self.admin)
+        head = FeeHead.objects.create(name='Tuition', code='TUITION')
+        legacy_name = 'Standard VIII (old)'
+        structure = FeeStructure.objects.create(
+            academic_year=self.year, fee_head=head, class_name=legacy_name, amount=1500,
+        )
+        list_url = reverse('finance-fee-structures')
+        self.assertEqual(list(self.client.get(list_url, {'class_name': legacy_name}).context['page']), [structure])
+        payload = {
+            'academic_year': self.year.pk, 'class_name': legacy_name, 'fee_head': head.pk,
+            'amount': '1600.00', 'frequency': FeeFrequency.MONTHLY,
+        }
+        create_url = reverse('finance-fee-structure-create')
+        self.assertTrue(self.client.post(create_url, payload).context['form'].has_error('class_name'))
+        edit_url = reverse('finance-fee-structure-edit', args=[structure.pk])
+        self.assertRedirects(self.client.post(edit_url, payload), list_url)
+
+        api_url = reverse('fee-structure-detail', args=[structure.pk])
+        response = self.api.put(api_url, {**payload, 'amount': '1700.00'})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['class_name'], legacy_name)
+        self.assertEqual(response.data['fee_head_name'], head.name)
+        self.assertEqual(self.api.patch(api_url, {'class_name': 'Unknown'}).status_code, 400)
+        structure.refresh_from_db()
+        self.assertEqual(structure.class_name, legacy_name)
+        self.assertEqual(structure.amount, Decimal('1700.00'))
 
     def test_invalid_payments_and_repeat_reversal_preserve_balance(self):
         self.api.force_authenticate(self.admin)

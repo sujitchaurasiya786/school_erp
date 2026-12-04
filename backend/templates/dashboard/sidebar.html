@@ -312,7 +312,7 @@
             {% include 'dashboard/finance/nav_item.html' with route='finance-receipts' active_names='finance-receipts,finance-receipt-detail' label='Receipts' request=request only %}
             {% endif %}
             {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
-            {% include 'dashboard/finance/nav_item.html' with route='finance-fee-structures' active_names='finance-fee-structures,finance-fee-structure-create,finance-fee-structure-edit' label='Fee structure' request=request only %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-fee-structures' active_names='finance-fee-structures,finance-fee-structure-create,finance-fee-structure-edit' label='Fee Structures' request=request only %}
             {% endif %}
             {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-concessions' active_names='finance-concessions,finance-invoice-concession' label='Concessions' request=request only %}

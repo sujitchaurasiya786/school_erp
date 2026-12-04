@@ -1,13 +1,14 @@
 from collections.abc import Mapping
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ParseError, PermissionDenied
+from rest_framework.exceptions import ParseError, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 
 from apps.audit.models import AuditAction
 from apps.finance.access import (
@@ -82,6 +83,24 @@ class FeeStructureViewSet(FinanceConfigurationViewSet):
 
     def get_queryset(self):
         return filter_fee_structures(super().get_queryset(), self.scopes)
+
+    def save_with_audit(self, serializer, action):
+        try:
+            with transaction.atomic():
+                super().save_with_audit(serializer, action)
+        except IntegrityError as exc:
+            # A concurrent write can claim the same key after serializer validation.
+            instance = serializer.instance
+            data = serializer.validated_data
+            key = {
+                field: data[field] if field in data else getattr(instance, field)
+                for field in ('academic_year', 'class_name', 'fee_head')
+            }
+            if FeeStructure.objects.filter(**key).exclude(pk=getattr(instance, 'pk', None)).exists():
+                raise ValidationError({api_settings.NON_FIELD_ERRORS_KEY: [
+                    'A fee structure already exists for this academic year, class, and fee head.',
+                ]}) from exc
+            raise
 
 
 class StudentInvoiceViewSet(FinanceConfigurationViewSet):

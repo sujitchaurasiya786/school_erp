@@ -13,6 +13,7 @@ from django.views.decorators.http import require_safe
 
 from apps.academics.models import SchoolClass
 from apps.finance.access import filter_fee_structures, filter_student_finance, finance_scopes, has_global_scope
+from apps.finance.forms import FeeStructureFilterForm
 from apps.finance.models import FeeHead, FeeStructure, InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
 from apps.school_config.models import AcademicYear
 from apps.students.models import ClassEnrollment
@@ -156,9 +157,15 @@ def fee_structures(request, templates=False):
     queryset = filter_fee_structures(
         FeeStructure.objects.select_related('academic_year', 'fee_head'), scopes,
     ).order_by('-academic_year__start_date', 'class_name', 'fee_head__name', 'pk')
+    filter_form = FeeStructureFilterForm(request.GET, queryset=queryset)
+    if filter_form.is_valid():
+        queryset = queryset.filter(**{name: value for name, value in filter_form.cleaned_data.items() if value})
+    else:
+        queryset = queryset.none()
     return render_list(
         request, 'fee_structures', queryset, ('academic_year__name', 'class_name', 'fee_head__name'),
         search_label='Academic year, class, or fee head',
+        filter_form=filter_form,
         can_manage=has_global_scope(finance_scopes(request.user, FEE_SETUP_MANAGE)),
         can_generate=templates and has_global_scope(finance_scopes(request.user, INVOICE_MANAGE)),
         title='Fee templates' if templates else None,
