@@ -36,6 +36,12 @@ class UserSerializer(serializers.ModelSerializer):
             "password": {"write_only": True},
         }
 
+    def to_internal_value(self, data):
+        if self.instance is None and "is_active" not in data:
+            data = data.copy()
+            data["is_active"] = True
+        return super().to_internal_value(data)
+
     def create(self, validated_data):
         from apps.identity.services import IdentityService
 

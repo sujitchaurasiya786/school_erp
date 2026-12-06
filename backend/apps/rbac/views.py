@@ -9,12 +9,14 @@ Security notes:
 """
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.audit.models import AuditAction
 from apps.audit.services import AuditService
-from apps.rbac.models import Permission, Role, UserRoleAssignment
+from apps.rbac.models import Permission, Role, ScopeType, UserRoleAssignment
+from apps.rbac.mutations import rbac_write, validate_assignment_change, validate_role_change
 from apps.rbac.permissions import HasDynamicPermission
 from apps.rbac.serializers import (
     PermissionSerializer,
@@ -66,28 +68,30 @@ class RoleViewSet(viewsets.ModelViewSet):
         "destroy": "rbac.role.delete",
     }
 
+    @rbac_write()
     def perform_create(self, serializer):
+        attrs = serializer.validated_data
+        validate_role_change(self.request.user, "manage", code=attrs["code"], permissions=attrs.get("permissions"))
         role = serializer.save()
         AuditService.log(
-            action=AuditAction.CREATE,
-            module="rbac",
-            entity_type="Role",
-            entity_id=str(role.pk),
-            actor=self.request.user,
-            changes={"name": role.name, "code": role.code},
+            action=AuditAction.CREATE, module="rbac", entity_type="Role", entity_id=str(role.pk),
+            actor=self.request.user, changes={"name": role.name, "code": role.code},
         )
 
+    @rbac_write()
     def perform_update(self, serializer):
-        old_perm_ids = set(
-            serializer.instance.permissions.values_list("id", flat=True)
+        role = serializer.instance
+        role.refresh_from_db()
+        attrs = serializer.validated_data
+        validate_role_change(
+            self.request.user, "change", role=role, code=attrs.get("code"),
+            permissions=attrs.get("permissions"), active=attrs.get("is_active", role.is_active),
         )
+        old_perm_ids = set(role.permissions.values_list("id", flat=True))
         role = serializer.save()
         new_perm_ids = set(role.permissions.values_list("id", flat=True))
         AuditService.log(
-            action=AuditAction.UPDATE,
-            module="rbac",
-            entity_type="Role",
-            entity_id=str(role.pk),
+            action=AuditAction.UPDATE, module="rbac", entity_type="Role", entity_id=str(role.pk),
             actor=self.request.user,
             changes={
                 "permissions_added": list(new_perm_ids - old_perm_ids),
@@ -95,25 +99,21 @@ class RoleViewSet(viewsets.ModelViewSet):
             },
         )
 
+    @rbac_write()
     def destroy(self, request, *args, **kwargs):
         role = self.get_object()
         if role.is_system_role:
             return Response(
-                {
-                    "status": "error",
-                    "message": "System roles cannot be deleted.",
-                },
+                {"status": "error", "message": "System roles cannot be deleted."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        validate_role_change(request.user, "delete", role=role, active=False)
         AuditService.log(
-            action=AuditAction.DELETE,
-            module="rbac",
-            entity_type="Role",
-            entity_id=str(role.pk),
-            actor=request.user,
-            changes={"name": role.name, "code": role.code},
+            action=AuditAction.DELETE, module="rbac", entity_type="Role", entity_id=str(role.pk),
+            actor=request.user, changes={"name": role.name, "code": role.code},
         )
-        return super().destroy(request, *args, **kwargs)
+        role.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class UserRoleAssignmentViewSet(viewsets.ModelViewSet):
@@ -131,47 +131,72 @@ class UserRoleAssignmentViewSet(viewsets.ModelViewSet):
     required_permission = "users.membership.manage"
     filterset_fields = ["role", "user", "scope_type", "is_active"]
 
+    def _validate_unique_assignment(self, user, role, scope_type, scope_id, previous=None):
+        duplicate = UserRoleAssignment.objects.filter(
+            user=user, role=role, scope_type=scope_type, scope_id=scope_id,
+        )
+        if previous is not None:
+            duplicate = duplicate.exclude(pk=previous.pk)
+        if duplicate.exists():
+            raise ValidationError("A role assignment already exists for this user and scope.")
+
+    @rbac_write()
     def perform_create(self, serializer):
-        assignment = serializer.save()
+        attrs = serializer.validated_data
+        user, role = attrs["user"], attrs["role"]
+        scope_type = attrs.get("scope_type", ScopeType.GLOBAL)
+        scope_id = validate_assignment_change(
+            self.request.user, user=user, role=role, scope_type=scope_type,
+            scope_id=attrs.get("scope_id"), active=attrs.get("is_active", True),
+        )
+        self._validate_unique_assignment(user, role, scope_type, scope_id)
+        assignment = serializer.save(scope_id=scope_id)
         AuditService.log(
-            action=AuditAction.CREATE,
-            module="rbac",
-            entity_type="UserRoleAssignment",
-            entity_id=str(assignment.pk),
-            actor=self.request.user,
+            action=AuditAction.CREATE, module="rbac", entity_type="UserRoleAssignment",
+            entity_id=str(assignment.pk), actor=self.request.user,
             changes={
-                "user": assignment.user.username,
-                "role": assignment.role.name,
-                "scope_type": assignment.scope_type,
-                "scope_id": assignment.scope_id,
+                "user": assignment.user.username, "role": assignment.role.name,
+                "scope_type": assignment.scope_type, "scope_id": assignment.scope_id,
             },
         )
 
+    @rbac_write()
     def perform_update(self, serializer):
-        old_active = serializer.instance.is_active
-        assignment = serializer.save()
+        previous = serializer.instance
+        previous.refresh_from_db()
+        attrs = serializer.validated_data
+        user = attrs.get("user", previous.user)
+        role = attrs.get("role", previous.role)
+        scope_type = attrs.get("scope_type", previous.scope_type)
+        scope_id = validate_assignment_change(
+            self.request.user, user=user, role=role, scope_type=scope_type,
+            scope_id=attrs.get("scope_id", previous.scope_id),
+            active=attrs.get("is_active", previous.is_active), previous=previous,
+        )
+        self._validate_unique_assignment(user, role, scope_type, scope_id, previous=previous)
+        fields = ("user_id", "role_id", "scope_type", "scope_id", "is_active")
+        before = {field: getattr(previous, field) for field in fields}
+        assignment = serializer.save(scope_id=scope_id)
         AuditService.log(
-            action=AuditAction.UPDATE,
-            module="rbac",
-            entity_type="UserRoleAssignment",
-            entity_id=str(assignment.pk),
-            actor=self.request.user,
+            action=AuditAction.UPDATE, module="rbac", entity_type="UserRoleAssignment",
+            entity_id=str(assignment.pk), actor=self.request.user,
             changes={
-                "is_active": {"from": old_active, "to": assignment.is_active},
+                field: {"from": value, "to": getattr(assignment, field)}
+                for field, value in before.items() if value != getattr(assignment, field)
             },
         )
 
+    @rbac_write()
     def perform_destroy(self, instance):
+        instance.refresh_from_db()
+        validate_assignment_change(
+            self.request.user, user=instance.user, role=instance.role,
+            scope_type=instance.scope_type, scope_id=instance.scope_id, active=False, previous=instance,
+        )
         AuditService.log(
-            action=AuditAction.DELETE,
-            module="rbac",
-            entity_type="UserRoleAssignment",
-            entity_id=str(instance.pk),
-            actor=self.request.user,
-            changes={
-                "user": instance.user.username,
-                "role": instance.role.name,
-            },
+            action=AuditAction.DELETE, module="rbac", entity_type="UserRoleAssignment",
+            entity_id=str(instance.pk), actor=self.request.user,
+            changes={"user": instance.user.username, "role": instance.role.name},
         )
         instance.delete()
 

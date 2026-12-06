@@ -17,6 +17,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import AuditService
 from apps.identity.models import User, UserType
 from apps.rbac.models import Role, ScopeType, UserRoleAssignment
+from apps.rbac.mutations import rbac_write, validate_assignment_change
 
 
 class IdentityService:
@@ -117,13 +118,14 @@ class IdentityService:
             else:
                 role_obj = role
 
-            assignment = UserRoleAssignment.objects.create(
-                user=user,
-                role=role_obj,
-                scope_type=scope_type or ScopeType.GLOBAL,
-                scope_id=str(scope_id or ""),
-                is_active=True,
-            )
+            with rbac_write():
+                scope_type = scope_type or ScopeType.GLOBAL
+                scope_id = validate_assignment_change(
+                    actor, user=user, role=role_obj, scope_type=scope_type, scope_id=scope_id,
+                )
+                assignment = UserRoleAssignment.objects.create(
+                    user=user, role=role_obj, scope_type=scope_type, scope_id=scope_id,
+                )
 
             AuditService.log(
                 action=AuditAction.CREATE,

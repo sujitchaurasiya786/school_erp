@@ -33,6 +33,7 @@ from apps.identity.serializers import (
     UserProfileSerializer,
     PasswordChangeSerializer,
 )
+from apps.rbac.mutations import rbac_write, validate_account_change
 from apps.rbac.permissions import HasDynamicPermission
 
 
@@ -80,8 +81,23 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer.save()
         return Response(serializer.data)
 
+    @rbac_write()
+    def perform_update(self, serializer):
+        user = serializer.instance
+        user.refresh_from_db()
+        attrs = serializer.validated_data
+        validate_account_change(
+            self.request.user, user,
+            active=attrs.get("is_active", user.is_active),
+            password_change_required=attrs.get("must_change_password", user.must_change_password),
+        )
+        serializer.save()
+
+    @rbac_write()
     def perform_destroy(self, instance):
         """Soft-delete: deactivate instead of hard-delete to preserve audit trail."""
+        instance.refresh_from_db()
+        validate_account_change(self.request.user, instance, active=False)
         instance.is_active = False
         instance.save(update_fields=["is_active", "updated_at"])
         AuditService.log(

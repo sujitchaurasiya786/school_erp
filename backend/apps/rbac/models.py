@@ -3,6 +3,8 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 from common.models import TimeStampedModel
 
+ADMIN_ROLE_CODE = "system_admin"
+
 
 class ModuleCode(models.TextChoices):
     IDENTITY = 'identity', _('User & Identity Management')

@@ -369,12 +369,12 @@
              8. Reports & Administration (SRS §3.12, §1, §5)
              Active Modules: Identity, RBAC, School Config, Audit, Analytics
              =============================================================== -->
-        {% if has_rbac_access or request.user.is_superuser %}
+        {% if has_rbac_access or 'audit.logs.view' in user_permissions or request.user.is_superuser %}
         <li class="pc-item pc-caption">
           <label>Administration</label>
         </li>
 
-        <li class="pc-item pc-hasmenu {% nav_group_active 'identity-users-list,identity-users-direct,rbac-roles-list,rbac-role-detail,rbac-role-create,rbac-role-edit,rbac-permissions-list' '/dashboard/rbac/,/dashboard/users/' %}" role="none">
+        <li class="pc-item pc-hasmenu {% nav_group_active 'identity-users-list,identity-users-direct,rbac-roles-list,rbac-role-detail,rbac-role-create,rbac-role-edit,rbac-permissions-list,rbac-role-history' '/dashboard/rbac/,/dashboard/users/' %}" role="none">
           <a href="#!" class="pc-link" role="menuitem" aria-expanded="{% if request.path|slice:':15' == '/dashboard/rbac' or request.path|slice:':16' == '/dashboard/users' %}true{% else %}false{% endif %}">
             <span class="pc-micon"><i class="ti ti-settings-cog" aria-hidden="true"></i></span>
             <span class="pc-mtext">Reports &amp; Admin</span>
@@ -426,6 +426,11 @@
             </li>
             {% endif %}
 
+            {% if 'audit.logs.view' in user_permissions or request.user.is_superuser %}
+            <li class="pc-item {% nav_active 'rbac-role-history' %}" role="none">
+              <a class="pc-link" href="{% url 'rbac-role-history' %}" role="menuitem">Role History</a>
+            </li>
+            {% endif %}
           </ul>
         </li>
         {% endif %}

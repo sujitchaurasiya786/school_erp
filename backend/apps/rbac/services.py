@@ -18,6 +18,8 @@ Design principles (per updated SRS §6.4):
 """
 from django.db.models import Q
 
+from apps.rbac.models import ADMIN_ROLE_CODE
+
 
 class RBACService:
     """
@@ -30,7 +32,7 @@ class RBACService:
         """
         Returns a set of active permission codenames for the user.
         For superusers (is_superuser=True), returns all active system permissions per SRS §6.4.
-        For normal users, filtered through active role assignments and active roles.
+        For normal users, only global grants apply unless an object scope is supplied.
 
         Args:
             user:        The user instance to evaluate.
@@ -57,30 +59,22 @@ class RBACService:
             registry_perms = {p["codename"] for p in PERMISSION_REGISTRY}
             return db_perms | registry_perms
 
-        # Base assignment filter for normal users
-        assignment_filter = Q(
-            roles__user_assignments__user=user,
-            roles__user_assignments__is_active=True,
-            roles__is_active=True,
-            is_active=True,
-        )
+        from apps.rbac.models import ScopeType, UserRoleAssignment
 
-        # Scope narrowing: if a scope_type is requested, only include assignments
-        # that are either GLOBAL or match the requested scope exactly.
-        if scope_type and scope_id:
-            assignment_filter &= Q(
-                roles__user_assignments__scope_type__in=["GLOBAL", scope_type],
-            ) & (
-                Q(roles__user_assignments__scope_id__isnull=True)
-                | Q(roles__user_assignments__scope_id="")
-                | Q(roles__user_assignments__scope_id=str(scope_id))
-            )
-
-        return set(
-            Permission.objects.filter(assignment_filter)
-            .values_list("codename", flat=True)
-            .distinct()
-        )
+        scope = Q(scope_type=ScopeType.GLOBAL) & (Q(scope_id="") | Q(scope_id__isnull=True))
+        scoped_types = {ScopeType.CLASS, ScopeType.SECTION, ScopeType.DEPARTMENT}
+        scope_id = "" if scope_id is None else str(scope_id).strip()
+        if scope_type in scoped_types and scope_id:
+            scope |= Q(scope_type=scope_type, scope_id=scope_id)
+        if scope_type == ScopeType.OWN_ONLY and scope_id == str(user.pk):
+            own_id = Q(scope_id__in=("", scope_id)) | Q(scope_id__isnull=True)
+            scope |= Q(scope_type=ScopeType.OWN_ONLY) & own_id
+        assignments = UserRoleAssignment.objects.filter(
+            scope, user=user, is_active=True, role__is_active=True,
+        ).exclude(role__code=ADMIN_ROLE_CODE)
+        return set(Permission.objects.filter(
+            is_active=True, roles__user_assignments__in=assignments,
+        ).values_list("codename", flat=True).distinct())
 
     @classmethod
     def has_permission(cls, user, codename, scope_type=None, scope_id=None):
@@ -152,7 +146,7 @@ class RBACService:
         """
         from apps.rbac.models import Role
 
-        if not user or not getattr(user, "is_authenticated", False):
+        if not user or not getattr(user, "is_authenticated", False) or not user.is_active:
             return Role.objects.none()
 
         return Role.objects.filter(

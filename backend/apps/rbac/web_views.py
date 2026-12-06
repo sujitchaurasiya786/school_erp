@@ -13,32 +13,38 @@ from collections import defaultdict
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.forms import ModelMultipleChoiceField
 from django.db.models import Count, Q
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import slugify
 
-from apps.audit.models import AuditAction
+from apps.audit.models import AuditAction, AuditLog
 from apps.audit.services import AuditService
 from apps.rbac.models import ActionCode, ModuleCode, Permission, Role, ScopeType, UserRoleAssignment
+from apps.rbac.mutations import (
+    rbac_write, validate_assignment_change, validate_role_change,
+)
 from apps.rbac.services import RBACService
 
 User = get_user_model()
 
 
 def _check_rbac_permission(request, permission_codename):
-    """
-    Enforces dynamic RBAC permission for dashboard views.
-    Superusers with is_superuser=True are allowed administrative UI access,
-    or users holding the explicit permission codename.
-    """
-    if not request.user.is_authenticated:
-        return False
-    if request.user.is_superuser:
-        return True
-    return RBACService.has_permission(request.user, permission_codename)
+    user = request.user
+    return not getattr(user, "must_change_password", False) and RBACService.has_permission(
+        user, permission_codename,
+    )
+
+
+def _selected_permissions(ids):
+    try:
+        return ModelMultipleChoiceField(
+            queryset=Permission.objects.filter(is_active=True), required=False,
+        ).clean(ids)
+    except ValidationError as exc:
+        raise PermissionDenied("Select valid, active permissions.") from exc
 
 
 # ==============================================================================
@@ -115,7 +121,9 @@ def role_create_view(request):
             messages.error(request, f"A role with code '{code}' already exists.")
             return redirect('rbac-role-create')
 
-        with transaction.atomic():
+        with rbac_write():
+            perms = _selected_permissions(selected_permission_ids)
+            validate_role_change(request.user, "manage", code=code, permissions=perms)
             role = Role.objects.create(
                 name=name,
                 code=code,
@@ -123,9 +131,7 @@ def role_create_view(request):
                 is_system_role=False,
                 is_active=True,
             )
-            if selected_permission_ids:
-                perms = Permission.objects.filter(id__in=selected_permission_ids, is_active=True)
-                role.permissions.set(perms)
+            role.permissions.set(perms)
 
             AuditService.log(
                 action=AuditAction.CREATE,
@@ -173,21 +179,18 @@ def role_edit_view(request, pk):
             messages.error(request, "Role name cannot be empty.")
             return redirect('rbac-role-edit', pk=role.pk)
 
-        # System roles protection: cannot change code, cannot deactivate
-        if role.is_system_role and not is_active:
-            messages.error(request, "System roles cannot be deactivated.")
-            is_active = True
-
-        with transaction.atomic():
-            old_perm_ids = set(role.permissions.values_list('id', flat=True))
-            new_perm_ids = set(map(int, selected_permission_ids)) if selected_permission_ids else set()
+        with rbac_write():
+            role.refresh_from_db()
+            perms = _selected_permissions(selected_permission_ids)
+            validate_role_change(request.user, "change", role=role, permissions=perms, active=is_active)
+            old_perm_ids = set(role.permissions.values_list("id", flat=True))
+            new_perm_ids = {permission.pk for permission in perms}
 
             role.name = name
             role.description = description
             role.is_active = is_active
             role.save()
 
-            perms = Permission.objects.filter(id__in=new_perm_ids, is_active=True)
             role.permissions.set(perms)
 
             AuditService.log(
@@ -240,7 +243,9 @@ def role_delete_view(request, pk):
     if request.method == 'POST':
         role_name = role.name
         role_code = role.code
-        with transaction.atomic():
+        with rbac_write():
+            role.refresh_from_db()
+            validate_role_change(request.user, "delete", role=role, active=False)
             AuditService.log(
                 action=AuditAction.DELETE,
                 module="rbac",
@@ -284,29 +289,23 @@ def role_detail_view(request, pk):
 
         target_user = get_object_or_404(User, pk=user_id)
 
-        assignment, created = UserRoleAssignment.objects.update_or_create(
-            user=target_user,
-            role=role,
-            scope_type=scope_type,
-            defaults={
-                'scope_id': scope_id,
-                'is_active': True,
-            }
-        )
-
-        AuditService.log(
-            action=AuditAction.CREATE if created else AuditAction.UPDATE,
-            module="rbac",
-            entity_type="UserRoleAssignment",
-            entity_id=str(assignment.pk),
-            actor=request.user,
-            changes={
-                "user": target_user.username,
-                "role": role.name,
-                "scope_type": scope_type,
-                "scope_id": scope_id,
-            },
-        )
+        with rbac_write():
+            scope_id = validate_assignment_change(
+                request.user, user=target_user, role=role, scope_type=scope_type, scope_id=scope_id,
+            )
+            assignment, created = UserRoleAssignment.objects.update_or_create(
+                user=target_user, role=role, scope_type=scope_type, scope_id=scope_id,
+                defaults={"is_active": True},
+            )
+            AuditService.log(
+                action=AuditAction.CREATE if created else AuditAction.UPDATE,
+                module="rbac", entity_type="UserRoleAssignment", entity_id=str(assignment.pk),
+                actor=request.user,
+                changes={
+                    "user": target_user.username, "role": role.name,
+                    "scope_type": scope_type, "scope_id": scope_id,
+                },
+            )
         messages.success(request, f"User '{target_user.username}' assigned to role '{role.name}' successfully.")
         return redirect('rbac-role-detail', pk=role.pk)
 
@@ -348,7 +347,13 @@ def role_revoke_assignment_view(request, assignment_id):
     role_name = assignment.role.name
 
     if request.method == 'POST':
-        with transaction.atomic():
+        with rbac_write():
+            assignment.refresh_from_db()
+            validate_assignment_change(
+                request.user, user=assignment.user, role=assignment.role,
+                scope_type=assignment.scope_type, scope_id=assignment.scope_id,
+                active=False, previous=assignment,
+            )
             AuditService.log(
                 action=AuditAction.DELETE,
                 module="rbac",
@@ -503,3 +508,11 @@ def users_list_view(request):
         'total_count': users.count(),
     }
     return render(request, 'dashboard/rbac/users_list.html', context)
+
+
+@login_required(login_url="login")
+def role_history(request):
+    if not _check_rbac_permission(request, "audit.logs.view"):
+        raise PermissionDenied("Audit-log permission is required.")
+    logs = AuditLog.objects.filter(module="rbac").select_related("actor").order_by("-created_at")[:200]
+    return render(request, "dashboard/rbac/role_history.html", {"logs": logs})

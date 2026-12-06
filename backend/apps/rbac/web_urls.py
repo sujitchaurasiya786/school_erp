@@ -4,6 +4,7 @@ Web URL routing for RBAC & User Management Dashboard views.
 from django.urls import path
 from apps.rbac.web_views import (
     roles_list_view,
+    role_history,
     role_create_view,
     role_detail_view,
     role_edit_view,
@@ -21,6 +22,8 @@ urlpatterns = [
     path('roles/<int:pk>/edit/', role_edit_view, name='rbac-role-edit'),
     path('roles/<int:pk>/delete/', role_delete_view, name='rbac-role-delete'),
     path('assignments/<int:assignment_id>/revoke/', role_revoke_assignment_view, name='rbac-revoke-assignment'),
+
+    path('history/', role_history, name='rbac-role-history'),
 
     # Permissions Explorer
     path('permissions/', permissions_list_view, name='rbac-permissions-list'),
