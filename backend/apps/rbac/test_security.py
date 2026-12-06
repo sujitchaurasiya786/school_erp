@@ -1,152 +1,90 @@
 from io import StringIO
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
+from rest_framework.test import APIClient
 
-from apps.identity.models import User, UserType
-from apps.rbac.forms import RoleForm, UserRoleAssignmentForm
-from apps.rbac.models import Permission, Role, ScopeType, UserRoleAssignment
+from apps.rbac.models import ADMIN_ROLE_CODE, Permission, Role, ScopeType, UserRoleAssignment
 from apps.rbac.services import RBACService
 
 
-def make_user(username):
-    return User.objects.create_user(
-        username=username,
-        email=f"{username}@school.test",
-        password="TestPass@999",
-    )
+class RBACSecurityTests(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        User = get_user_model()
+        self.manager = User.objects.create_user(username="manager", email="manager@school.test")
+        self.target = User.objects.create_user(username="target", email="target@school.test")
+        self.membership = self.permission("users.membership.manage")
+        self.role_change = self.permission("rbac.role.change")
+        self.user_add = self.permission("identity.users.add", module="identity", action="add")
+        self.user_view = self.permission("identity.users.view", module="identity", action="view")
+        self.finance = self.permission("finance.invoice.view", module="finance", action="view")
+        self.manager_role = Role.objects.create(code="manager", name="Manager")
+        self.manager_role.permissions.add(self.membership, self.role_change, self.user_add, self.user_view)
+        self.assignment = UserRoleAssignment.objects.create(user=self.manager, role=self.manager_role)
+        self.finance_role = Role.objects.create(code="finance", name="Finance")
+        self.finance_role.permissions.add(self.finance)
+        self.api.force_authenticate(self.manager)
 
+    def permission(self, code, module="rbac", action="change"):
+        return Permission.objects.create(codename=code, module=module, action=action, name=code)
 
-def make_permission(code, module, action):
-    return Permission.objects.create(
-        codename=code, module=module, action=action, name=code
-    )
+    def test_omitted_scope_and_other_sections_exclude_scoped_grants(self):
+        UserRoleAssignment.objects.create(
+            user=self.manager, role=self.finance_role, scope_type=ScopeType.SECTION, scope_id="A",
+        )
+        self.assertFalse(RBACService.has_permission(self.manager, self.finance.codename))
+        self.assertFalse(RBACService.has_permission(self.manager, self.finance.codename, ScopeType.SECTION, "B"))
+        self.assertTrue(RBACService.has_permission(self.manager, self.finance.codename, ScopeType.SECTION, "A"))
+        url = reverse("user-role-assignment-list")
+        payload = {"user": self.target.pk, "role": self.finance_role.pk}
+        self.assertEqual(self.api.post(url, payload, format="json").status_code, 403)
+        self.assertEqual(self.api.post(url, {**payload, "scope_type": "SECTION", "scope_id": "B"}, format="json").status_code, 403)
+        self.assertEqual(self.api.post(url, {**payload, "scope_type": "SECTION", "scope_id": "A"}, format="json").status_code, 201)
 
+    def test_assignment_and_role_updates_preserve_final_manager(self):
+        assignment_url = reverse("user-role-assignment-detail", args=[self.assignment.pk])
+        role_url = reverse("role-detail", args=[self.manager_role.pk])
+        self.assertEqual(self.api.patch(assignment_url, {"scope_type": "SECTION", "scope_id": "A"}).status_code, 403)
+        self.assertEqual(self.api.patch(role_url, {"is_active": False}).status_code, 403)
+        self.assignment.refresh_from_db()
+        self.manager_role.refresh_from_db()
+        self.assertEqual(self.assignment.scope_type, ScopeType.GLOBAL)
+        self.assertTrue(self.manager_role.is_active)
 
-class BootstrapAdminCommandTests(TestCase):
-    def test_bootstrap_creates_non_superuser_with_safe_system_role(self):
+    def test_user_creation_cannot_bypass_delegation(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("identity-users-list"), {
+            "create_user": "1", "username": "new-user", "email": "new-user@school.test",
+            "role_id": self.finance_role.pk,
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(get_user_model().objects.filter(username="new-user").exists())
+
+    def test_legacy_admin_role_assignment_does_not_authorize_normal_user(self):
+        role = Role.objects.create(code=ADMIN_ROLE_CODE, name="System Administrator", is_system_role=True)
+        role.permissions.add(self.finance)
+        UserRoleAssignment.objects.create(user=self.target, role=role)
+        self.assertFalse(RBACService.has_permission(self.target, self.finance.codename))
+
+    def test_audit_history_requires_permission(self):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("rbac-role-history")).status_code, 403)
+        self.manager_role.permissions.add(self.permission("audit.logs.view", module="audit", action="view"))
+        self.assertContains(self.client.get(reverse("rbac-role-history")), "RBAC Audit History")
+
+    def test_bootstrap_password_is_not_printed(self):
         password = "Long-Unique-Admin-Password-987!"
+        output = StringIO()
         with patch("sys.stdin", StringIO(password + "\n")):
             call_command(
-                "bootstrap_admin",
-                username="erp-admin",
-                email="erp-admin@school.test",
-                password_stdin=True,
-                stdout=StringIO(),
+                "bootstrap_system_admin", username="sysadmin", email="sysadmin@school.test",
+                password_stdin=True, stdout=output,
             )
-
-        admin = User.objects.get(username="erp-admin")
-        self.assertEqual(admin.user_type, UserType.ADMIN)
-        self.assertFalse(admin.is_superuser)
-        self.assertFalse(admin.is_staff)
-        self.assertTrue(RBACService.is_system_administrator(admin))
-        self.assertTrue(RBACService.has_permission(admin, "rbac.role.manage"))
-        self.assertTrue(RBACService.has_permission(admin, "users.membership.manage"))
-        self.assertFalse(RBACService.has_permission(admin, "finance.invoice.view"))
-        self.assertFalse(RBACService.has_permission(admin, "hrms.payroll.view"))
-        self.assertFalse(RBACService.has_permission(admin, "helpdesk.grievance.view"))
-
-    def test_bootstrap_is_idempotent_for_existing_account(self):
-        admin = make_user("existing-admin")
-        call_command(
-            "bootstrap_admin",
-            username="existing-admin",
-            email=admin.email,
-            stdout=StringIO(),
-        )
-        original_id = admin.pk
-        call_command(
-            "bootstrap_admin",
-            username="existing-admin",
-            email=admin.email,
-            stdout=StringIO(),
-        )
-        self.assertEqual(User.objects.filter(username="existing-admin").count(), 1)
-        self.assertEqual(User.objects.get(username="existing-admin").pk, original_id)
-
-
-class RBACScopeAndGrantTests(TestCase):
-    def setUp(self):
-        self.user = make_user("scoped-user")
-        self.permission = make_permission(
-            "attendance.record.view", "attendance", "view"
-        )
-
-    def test_scope_filters_global_and_matching_assignment_only(self):
-        global_role = Role.objects.create(code="global-view", name="Global View")
-        matching_role = Role.objects.create(code="section-a", name="Section A")
-        other_role = Role.objects.create(code="section-b", name="Section B")
-        for role in (global_role, matching_role, other_role):
-            role.permissions.add(self.permission)
-
-        UserRoleAssignment.objects.create(
-            user=self.user, role=global_role, scope_type=ScopeType.GLOBAL, scope_id=""
-        )
-        UserRoleAssignment.objects.create(
-            user=self.user, role=matching_role, scope_type=ScopeType.SECTION, scope_id="A"
-        )
-        UserRoleAssignment.objects.create(
-            user=self.user, role=other_role, scope_type=ScopeType.SECTION, scope_id="B"
-        )
-
-        permissions = RBACService.get_user_permissions(
-            self.user, scope_type=ScopeType.SECTION, scope_id="A"
-        )
-        self.assertIn("attendance.record.view", permissions)
-
-        # Deactivate global and matching assignments: section B must not leak in.
-        UserRoleAssignment.objects.filter(
-            user=self.user, role__in=[global_role, matching_role]
-        ).update(is_active=False)
-        self.assertNotIn(
-            "attendance.record.view",
-            RBACService.get_user_permissions(
-                self.user, scope_type=ScopeType.SECTION, scope_id="A"
-            ),
-        )
-
-    def test_actor_cannot_assign_role_with_unheld_permission(self):
-        actor = make_user("role-manager")
-        manage = make_permission("users.membership.manage", "rbac", "approve")
-        held_role = Role.objects.create(code="membership-manager", name="Membership Manager")
-        held_role.permissions.add(manage)
-        UserRoleAssignment.objects.create(user=actor, role=held_role)
-
-        restricted = make_permission("finance.payment.record", "finance", "add")
-        target_role = Role.objects.create(code="finance-role", name="Finance Role")
-        target_role.permissions.add(restricted)
-        target = make_user("new-staff")
-
-        form = UserRoleAssignmentForm(
-            data={
-                "user": target.pk,
-                "role": target_role.pk,
-                "scope_type": "GLOBAL",
-                "scope_id": "",
-            },
-            actor=actor,
-        )
-        self.assertFalse(form.is_valid())
-        self.assertIn("role", form.errors)
-
-    def test_actor_cannot_grant_permission_they_do_not_hold(self):
-        actor = make_user("limited-manager")
-        manage = make_permission("rbac.role.manage", "rbac", "add")
-        view = make_permission("rbac.role.view", "rbac", "view")
-        held_role = Role.objects.create(code="limited-rbac", name="Limited RBAC")
-        held_role.permissions.add(manage, view)
-        UserRoleAssignment.objects.create(user=actor, role=held_role)
-
-        finance = make_permission("finance.payment.record", "finance", "add")
-        form = RoleForm(
-            data={
-                "name": "New Finance Role",
-                "code": "new-finance-role",
-                "description": "",
-                "permissions": [finance.pk],
-            },
-            actor=actor,
-        )
-        self.assertFalse(form.is_valid())
-        self.assertIn("permissions", form.errors)
+        admin = get_user_model().objects.get(username="sysadmin")
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.check_password(password))
+        self.assertNotIn(password, output.getvalue())

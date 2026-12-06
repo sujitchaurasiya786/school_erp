@@ -1,90 +1,139 @@
 """
-Central authorization service for the School ERP dynamic RBAC system.
+RBAC Service — Central authorization engine for School ERP.
+
+Design principles (per updated SRS §6.4):
+  - Dual-tier authorization model:
+      1. Permanent System Administrator (is_superuser=True):
+         Holds complete, unrestricted access across the entire ERP (all modules,
+         APIs, user management, dynamic roles, payroll, finance, grievances, audit logs,
+         and school settings) without requiring dynamic role assignments or individual
+         permission assignments. Receives all active ERP system permissions automatically.
+      2. Dynamic RBAC for all normal users:
+         Strictly deny by default. Normal users are governed dynamically through
+         roles and permissions configured and assigned by Admin/Principal from the dashboard.
+  - Check user.is_authenticated before authorization; anonymous users are strictly denied.
+  - Inactive users (is_active=False) are rejected immediately.
+  - `is_staff=True` alone NEVER grants complete ERP access or bypasses permission checks.
+  - Scope-aware: class/section scope is respected for normal users when scope_id is provided.
 """
 from django.db.models import Q
 
+from apps.rbac.models import ADMIN_ROLE_CODE
+
 
 class RBACService:
-    @staticmethod
-    def is_system_administrator(user):
-        """True only for an active user with the protected system role assigned."""
-        if not user or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
-            return False
-        from apps.rbac.models import UserRoleAssignment
-        return UserRoleAssignment.objects.filter(
-            user=user,
-            is_active=True,
-            role__code="system-administrator",
-            role__is_system_role=True,
-            role__is_active=True,
-        ).exists()
+    """
+    Central service for evaluating user permissions dynamically.
+    Use classmethods to avoid instantiation; all methods are pure and stateless.
+    """
 
     @staticmethod
     def get_user_permissions(user, scope_type=None, scope_id=None):
         """
-        Return active permissions from active assignments and active roles.
-        When a scope is supplied, GLOBAL permissions and matching scoped
-        permissions are included. A missing scope ID never widens access.
-        """
-        from apps.rbac.models import Permission, UserRoleAssignment
+        Returns a set of active permission codenames for the user.
+        For superusers (is_superuser=True), returns all active system permissions per SRS §6.4.
+        For normal users, only global grants apply unless an object scope is supplied.
 
-        if not user or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        Args:
+            user:        The user instance to evaluate.
+            scope_type:  Optional ScopeType value to restrict to a specific scope.
+            scope_id:    Optional scope identifier (e.g. class_id or section_id).
+
+        Returns:
+            set[str]: Set of codenames the user currently holds. Empty if denied.
+        """
+        from apps.rbac.models import Permission
+
+        if not user or not getattr(user, "is_authenticated", False):
             return set()
 
-        assignments = UserRoleAssignment.objects.filter(
-            user=user,
-            is_active=True,
-            role__is_active=True,
-        )
-        if scope_type:
-            if scope_id is None or str(scope_id).strip() == "":
-                assignments = assignments.filter(
-                    scope_type="GLOBAL",
-                ).filter(Q(scope_id="") | Q(scope_id__isnull=True))
-            else:
-                assignments = assignments.filter(
-                    Q(scope_type="GLOBAL") & (Q(scope_id="") | Q(scope_id__isnull=True))
-                    | Q(scope_type=scope_type, scope_id=str(scope_id))
-                )
+        if not getattr(user, "is_active", False):
+            return set()
 
-        return set(
-            Permission.objects.filter(
-                is_active=True,
-                roles__is_active=True,
-                roles__user_assignments__in=assignments,
-            ).values_list("codename", flat=True).distinct()
-        )
+        # System Administrator permanent complete access (SRS §6.4)
+        if getattr(user, "is_superuser", False):
+            from apps.rbac.registry import PERMISSION_REGISTRY
+            db_perms = set(
+                Permission.objects.filter(is_active=True).values_list("codename", flat=True)
+            )
+            registry_perms = {p["codename"] for p in PERMISSION_REGISTRY}
+            return db_perms | registry_perms
+
+        from apps.rbac.models import ScopeType, UserRoleAssignment
+
+        scope = Q(scope_type=ScopeType.GLOBAL) & (Q(scope_id="") | Q(scope_id__isnull=True))
+        scoped_types = {ScopeType.CLASS, ScopeType.SECTION, ScopeType.DEPARTMENT}
+        scope_id = "" if scope_id is None else str(scope_id).strip()
+        if scope_type in scoped_types and scope_id:
+            scope |= Q(scope_type=scope_type, scope_id=scope_id)
+        if scope_type == ScopeType.OWN_ONLY and scope_id == str(user.pk):
+            own_id = Q(scope_id__in=("", scope_id)) | Q(scope_id__isnull=True)
+            scope |= Q(scope_type=ScopeType.OWN_ONLY) & own_id
+        assignments = UserRoleAssignment.objects.filter(
+            scope, user=user, is_active=True, role__is_active=True,
+        ).exclude(role__code=ADMIN_ROLE_CODE)
+        return set(Permission.objects.filter(
+            is_active=True, roles__user_assignments__in=assignments,
+        ).values_list("codename", flat=True).distinct())
 
     @classmethod
     def has_permission(cls, user, codename, scope_type=None, scope_id=None):
-        if not user or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        """
+        Check if user has a specific permission codename.
+
+        Args:
+            user:       The user instance.
+            codename:   The exact permission codename string.
+            scope_type: Optional scope restriction.
+            scope_id:   Optional scope identifier.
+
+        Returns:
+            bool: True if authorized (all system permissions for superuser, or granted by active role for normal user).
+        """
+        if not user or not getattr(user, "is_authenticated", False):
             return False
-        return codename in cls.get_user_permissions(
-            user, scope_type=scope_type, scope_id=scope_id
-        )
+        if not getattr(user, "is_active", False):
+            return False
+
+        user_perms = cls.get_user_permissions(user, scope_type=scope_type, scope_id=scope_id)
+        return codename in user_perms
 
     @classmethod
     def has_module_action(cls, user, module, action, scope_type=None, scope_id=None):
-        if not user or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        """
+        Convenience method: checks if user has permission for a (module, action) pair.
+        Checks:
+          1. Direct codename matches: 'module.action', 'module:action', 'module_action'
+          2. Three-part codenames: 'module.*.action' (e.g. 'students.profile.view')
+          3. Model-level module & action fields
+        """
+        if not user or not getattr(user, "is_authenticated", False):
             return False
-        permissions = cls.get_user_permissions(
-            user, scope_type=scope_type, scope_id=scope_id
-        )
-        if not permissions:
+        if not getattr(user, "is_active", False):
             return False
 
-        if any(code in permissions for code in (
-            f"{module}.{action}", f"{module}:{action}", f"{module}_{action}"
-        )):
+        user_perms = cls.get_user_permissions(user, scope_type=scope_type, scope_id=scope_id)
+        if not user_perms:
+            return False
+
+        # 1. Exact module-action format matches
+        if (
+            f"{module}.{action}" in user_perms
+            or f"{module}:{action}" in user_perms
+            or f"{module}_{action}" in user_perms
+        ):
             return True
 
-        suffix = f".{action}"
-        if any(code.startswith(f"{module}.") and code.endswith(suffix) for code in permissions):
+        # 2. Granular 3-part codenames like 'students.profile.view'
+        mod_prefix = f"{module}."
+        act_suffix = f".{action}"
+        if any(p.startswith(mod_prefix) and p.endswith(act_suffix) for p in user_perms):
             return True
 
+        # 3. Model-level module & action fields
         from apps.rbac.models import Permission
         return Permission.objects.filter(
-            codename__in=permissions,
+            codename__in=user_perms,
             module=module,
             action=action,
             is_active=True,
@@ -92,9 +141,14 @@ class RBACService:
 
     @classmethod
     def get_user_roles(cls, user):
+        """
+        Returns a queryset of active Role objects assigned to the user.
+        """
         from apps.rbac.models import Role
-        if not user or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+
+        if not user or not getattr(user, "is_authenticated", False) or not user.is_active:
             return Role.objects.none()
+
         return Role.objects.filter(
             user_assignments__user=user,
             user_assignments__is_active=True,
@@ -103,24 +157,28 @@ class RBACService:
 
     @classmethod
     def has_any_permission(cls, user, codenames):
-        return bool(cls.get_user_permissions(user) & set(codenames))
+        """
+        Returns True if user has ANY of the given codenames.
+        Useful for OR-based permission checks.
+        """
+        if not user or not getattr(user, "is_authenticated", False):
+            return False
+        if not getattr(user, "is_active", False):
+            return False
+
+        user_perms = cls.get_user_permissions(user)
+        return bool(user_perms & set(codenames))
 
     @classmethod
     def has_all_permissions(cls, user, codenames):
-        return set(codenames).issubset(cls.get_user_permissions(user))
+        """
+        Returns True only if user has ALL of the given codenames.
+        Useful for AND-based compound permission checks.
+        """
+        if not user or not getattr(user, "is_authenticated", False):
+            return False
+        if not getattr(user, "is_active", False):
+            return False
 
-    @classmethod
-    def active_role_manager_exists(cls, exclude_assignment_id=None, exclude_role_id=None):
-        """Protect the installation from losing its final active RBAC manager."""
-        from apps.rbac.models import UserRoleAssignment
-        assignments = UserRoleAssignment.objects.filter(
-            is_active=True,
-            role__is_active=True,
-            role__permissions__codename="users.membership.manage",
-            user__is_active=True,
-        )
-        if exclude_assignment_id is not None:
-            assignments = assignments.exclude(pk=exclude_assignment_id)
-        if exclude_role_id is not None:
-            assignments = assignments.exclude(role_id=exclude_role_id)
-        return assignments.exists()
+        user_perms = cls.get_user_permissions(user)
+        return set(codenames).issubset(user_perms)

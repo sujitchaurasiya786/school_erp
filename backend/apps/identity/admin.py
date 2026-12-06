@@ -5,6 +5,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
 from apps.identity.models import User
+from apps.rbac.mutations import rbac_write, validate_account_change
 
 
 @admin.register(User)
@@ -57,3 +58,34 @@ class UserAdmin(DjangoUserAdmin):
         ),
     )
 
+
+    def has_change_permission(self, request, obj=None):
+        if obj and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if not request.user.is_superuser:
+            return (*fields, "is_superuser", "is_staff", "groups", "user_permissions")
+        return fields
+
+    @rbac_write()
+    def save_model(self, request, obj, form, change):
+        if change:
+            previous = User.objects.get(pk=obj.pk)
+            validate_account_change(
+                request.user, previous, active=obj.is_active,
+                password_change_required=obj.must_change_password, superuser=obj.is_superuser,
+            )
+        super().save_model(request, obj, form, change)
+
+    @rbac_write()
+    def delete_model(self, request, obj):
+        validate_account_change(request.user, obj, active=False)
+        super().delete_model(request, obj)
+
+    @rbac_write()
+    def delete_queryset(self, request, queryset):
+        for user in queryset.order_by("pk"):
+            self.delete_model(request, user)
