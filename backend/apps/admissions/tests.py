@@ -414,6 +414,43 @@ class AdmissionsAPIRBACTests(TestCase):
         response = self.client.get('/api/v1/admissions/applications/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_api_create_validates_and_saves_intake_fields(self):
+        self.client.force_authenticate(user=self.superuser)
+        url = '/api/v1/admissions/applications/'
+        payload = {
+            'academic_year': self.year.pk,
+            'applying_class': self.school_class.name,
+            'first_name': 'Anaya',
+            'last_name': 'Rao',
+            'date_of_birth': '2020-03-10',
+            'gender': 'F',
+            'father_name': 'Arun Rao',
+            'mother_name': 'Mira Rao',
+            'guardian_phone': '9811334466',
+            'address': '10 Lake Road',
+            'city': 'Kochi',
+            'same_as_current_address': True,
+            'previous_class': 'UKG',
+            'student_email': 'anaya@example.com',
+            'needs_transport': True,
+            'declaration_accepted': False,
+        }
+
+        response = self.client.post(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('declaration_accepted', response.data['errors'])
+        self.assertFalse(AdmissionApplication.objects.filter(first_name='Anaya').exists())
+
+        payload['declaration_accepted'] = True
+        response = self.client.post(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        application = AdmissionApplication.objects.get(pk=response.data['id'])
+        self.assertEqual(application.student_email, payload['student_email'])
+        self.assertEqual(application.previous_class, payload['previous_class'])
+        self.assertEqual(application.permanent_address, payload['address'])
+        self.assertEqual(application.permanent_city, payload['city'])
+        self.assertTrue(application.needs_transport)
+
     def test_api_approve_and_reject_permission(self):
         url_approve = f'/api/v1/admissions/applications/{self.app.pk}/approve/'
 

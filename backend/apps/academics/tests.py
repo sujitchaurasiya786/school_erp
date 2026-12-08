@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import OperationalError, connections
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 
@@ -467,6 +467,7 @@ class AcademicYearConcurrencyTests(TransactionTestCase):
         self.assertTrue(self.year_a.is_current, "Previous current year must remain current after rollback")
         self.assertFalse(self.year_b.is_current, "Target year must remain non-current after rollback")
 
+    @skipUnlessDBFeature('has_select_for_update')
     def test_concurrent_update_and_set_current_year_deadlock_free(self):
         """
         Verify standardized lock acquisition order:

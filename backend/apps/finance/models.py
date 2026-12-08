@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
@@ -68,9 +70,9 @@ class StudentInvoice(TimeStampedModel):
     academic_year = models.ForeignKey('school_config.AcademicYear', on_delete=models.PROTECT)
     title = models.CharField(max_length=150)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2)
-    concession_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
-    fine_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
-    paid_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    concession_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    fine_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    paid_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     due_date = models.DateField()
     status = models.CharField(max_length=20, choices=InvoiceStatus.choices, default=InvoiceStatus.UNPAID)
 

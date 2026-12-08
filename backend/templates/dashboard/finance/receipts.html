@@ -20,19 +20,23 @@
     <th scope="row" class="ps-3 fw-semibold finance-identifier"><a href="{% url 'finance-receipt-detail' payment.pk %}">{{ payment.receipt_number }}</a></th>
     <td class="finance-identifier">{{ payment.invoice.invoice_number }}</td>
     <td>{{ payment.invoice.student.full_name }}<small class="d-block text-muted">{{ payment.invoice.student.admission_number }}</small></td>
-    <td class="text-nowrap">{{ payment.created_at|date:"d M Y" }}</td>
+    <td class="text-nowrap">{{ date_filter|default:payment.created_at|date:"d M Y" }}</td>
     <td>
         {{ payment.get_payment_mode_display }}
         {% if payment.reference_number %}<small class="d-block text-muted text-break">{{ payment.reference_number }}</small>{% endif %}
     </td>
     <td>
-        {% if payment.is_reversed %}
-        <span class="badge bg-light-secondary text-secondary">Reversed</span>
-        {% else %}
-        <span class="badge bg-light-success text-success">Recorded</span>
+        {% if payment.recorded_on_day or not date_filter and not payment.is_reversed %}
+        <div><span class="badge bg-light-success text-success">Recorded</span></div>
+        {% endif %}
+        {% if payment.reversal_at or not date_filter and payment.is_reversed %}
+        <div><span class="badge bg-light-secondary text-secondary">Reversed</span></div>
         {% endif %}
     </td>
-    <td class="text-end pe-3 text-nowrap">₹{{ payment.amount_paid|floatformat:"2g" }}</td>
+    <td class="text-end pe-3 text-nowrap">
+        {% if payment.recorded_on_day or not date_filter %}<div>₹{{ payment.amount_paid|floatformat:"2g" }}</div>{% endif %}
+        {% if payment.reversal_at %}<div>−₹{{ payment.amount_paid|floatformat:"2g" }}</div>{% endif %}
+    </td>
 </tr>
 {% endfor %}
 {% endblock %}

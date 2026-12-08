@@ -42,23 +42,11 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
     search_fields = ['application_number', 'first_name', 'last_name', 'guardian_phone']
 
     def perform_create(self, serializer):
-        data = serializer.validated_data
         try:
             app = AdmissionService.create_application(
-                academic_year=data['academic_year'],
-                applying_class=data['applying_class'],
-                first_name=data['first_name'],
-                last_name=data['last_name'],
-                date_of_birth=data['date_of_birth'],
-                gender=data['gender'],
-                father_name=data['father_name'],
-                mother_name=data['mother_name'],
-                guardian_phone=data['guardian_phone'],
-                address=data['address'],
-                guardian_email=data.get('guardian_email', ''),
-                previous_school=data.get('previous_school', ''),
+                **serializer.validated_data,
                 actor=self.request.user,
-                request=self.request
+                request=self.request,
             )
             serializer.instance = app
         except DjangoValidationError as err:

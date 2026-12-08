@@ -104,6 +104,22 @@ class RBACService:
         user_perms = cls.get_user_permissions(user, scope_type=scope_type, scope_id=scope_id)
         return codename in user_perms
 
+    @staticmethod
+    def has_global_role_permission(user, codename, *, exclude_system_admin_role=False):
+        """Check for a school-wide role assignment without the superuser bypass."""
+        from apps.rbac.models import ScopeType, UserRoleAssignment
+
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        assignments = UserRoleAssignment.objects.filter(
+            user=user, scope_type=ScopeType.GLOBAL, is_active=True,
+            role__is_active=True, role__permissions__codename=codename,
+            role__permissions__is_active=True,
+        )
+        if exclude_system_admin_role:
+            assignments = assignments.exclude(role__code='system_admin')
+        return assignments.exists()
+
     @classmethod
     def has_module_action(cls, user, module, action, scope_type=None, scope_id=None):
         """

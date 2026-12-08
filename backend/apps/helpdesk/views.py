@@ -1,4 +1,5 @@
 import uuid
+from django.db.models import Q
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -8,6 +9,7 @@ from apps.helpdesk.serializers import (
     TicketCategorySerializer, TicketSerializer, TicketCommentSerializer
 )
 from apps.rbac.permissions import HasDynamicPermission
+from apps.rbac.services import RBACService
 
 
 class TicketCategoryViewSet(viewsets.ModelViewSet):
@@ -27,10 +29,12 @@ class TicketViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        visible = Q(creator=user)
         if user.is_superuser or user.user_type in ('ADMIN', 'PRINCIPAL'):
-            return self.queryset
-        # Ordinary users only see their own tickets, excluding other people's confidential tickets
-        return self.queryset.filter(creator=user)
+            visible |= Q(category__is_confidential=False)
+        if RBACService.has_global_role_permission(user, 'helpdesk.grievance.view', exclude_system_admin_role=True):
+            visible |= Q(category__is_confidential=True)
+        return self.queryset.filter(visible)
 
     def perform_create(self, serializer):
         t_num = f"TKT-{uuid.uuid4().hex[:8].upper()}"

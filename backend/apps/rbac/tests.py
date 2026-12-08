@@ -36,13 +36,14 @@ class BootstrapSystemAdminCommandTests(TestCase):
         expected_codes = {'system_admin', 'principal', 'teacher', 'accountant', 'parent', 'student'}
         self.assertTrue(expected_codes.issubset(role_codes))
 
-        # 3. Verify System Administrator role permissions (SRS §6.4: complete baseline access)
+        # 3. Verify the SRS v1.1 administrator baseline role.
         admin_role = Role.objects.get(code='system_admin')
         admin_perms = set(admin_role.permissions.values_list('codename', flat=True))
         self.assertIn('identity.users.view', admin_perms)
         self.assertIn('rbac.role.manage', admin_perms)
-        self.assertIn('hrms.payroll.view', admin_perms)
-        self.assertIn('helpdesk.grievance.view', admin_perms)
+        self.assertNotIn('hrms.payroll.view', admin_perms)
+        self.assertNotIn('hrms.payroll.run', admin_perms)
+        self.assertNotIn('helpdesk.grievance.view', admin_perms)
 
         # 4. Verify admin user
         admin_user = User.objects.get(username='sysadmin')

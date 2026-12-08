@@ -1,14 +1,13 @@
-from django.utils import timezone
-from rest_framework import viewsets, status
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from apps.library.models import BookCatalog, BookCopy, BookIssueRecord, BookCopyStatus
+from apps.library.models import BookCatalog, BookCopy, BookIssueRecord
 from apps.library.serializers import (
-    BookCatalogSerializer, BookCopySerializer, BookIssueRecordSerializer
+    BookCatalogSerializer, BookCopySerializer, BookIssueRecordSerializer, IssueBookSerializer,
 )
+from apps.library.services import issue_book, return_book
 from apps.rbac.permissions import HasDynamicPermission
-from common.exceptions import SchoolERPException
 
 
 class BookCatalogViewSet(viewsets.ModelViewSet):
@@ -28,44 +27,31 @@ class BookCopyViewSet(viewsets.ModelViewSet):
     search_fields = ['accession_number']
 
 
-class BookIssueRecordViewSet(viewsets.ModelViewSet):
+class BookIssueRecordViewSet(
+    mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin, viewsets.GenericViewSet,
+):
     queryset = BookIssueRecord.objects.select_related('book_copy__catalog', 'borrower').all()
     serializer_class = BookIssueRecordSerializer
     permission_classes = [IsAuthenticated, HasDynamicPermission]
     module_name = 'library'
     filterset_fields = ['borrower', 'fine_paid']
+    action_permission_map = {
+        'create': 'library.circulation.manage',
+        'update': 'library.circulation.manage',
+        'partial_update': 'library.circulation.manage',
+        'issue_book': 'library.circulation.manage',
+        'return_book': 'library.circulation.manage',
+    }
 
     @action(detail=False, methods=['post'])
     def issue_book(self, request):
-        copy_id = request.data.get('book_copy_id')
-        borrower_id = request.data.get('borrower_id')
-        due_date = request.data.get('due_date')
-
-        copy = BookCopy.objects.get(id=copy_id)
-        if copy.status != BookCopyStatus.AVAILABLE:
-            raise SchoolERPException("This book copy is currently not available for issue.")
-
-        copy.status = BookCopyStatus.ISSUED
-        copy.save()
-
-        record = BookIssueRecord.objects.create(
-            book_copy=copy,
-            borrower_id=borrower_id,
-            due_date=due_date
-        )
+        serializer = IssueBookSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        record = issue_book(**serializer.validated_data)
         return Response(self.get_serializer(record).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
     def return_book(self, request, pk=None):
-        record = self.get_object()
-        if record.return_date:
-            raise SchoolERPException("This book has already been returned.")
-
-        record.return_date = timezone.now().date()
-        record.save()
-
-        copy = record.book_copy
-        copy.status = BookCopyStatus.AVAILABLE
-        copy.save()
-
+        record = return_book(self.get_object())
         return Response(self.get_serializer(record).data)

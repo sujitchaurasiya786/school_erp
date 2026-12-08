@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from threading import Barrier
 from unittest.mock import patch
@@ -202,6 +202,17 @@ class FinanceTests(TestCase):
         structures = self.client.get(reverse('finance-fee-structures'), {'q': 'Class 7'})
         self.assertContains(structures, 'Tuition')
         self.assertContains(structures, 'Monthly')
+
+    def test_invoice_api_returns_balance_when_created(self):
+        self.api.force_authenticate(self.admin)
+        response = self.api.post(reverse('student-invoice-list'), {
+            'invoice_number': 'INV-2026-002', 'student': self.student.pk, 'academic_year': self.year.pk,
+            'title': 'Activity fee', 'total_amount': '125.75', 'due_date': '2026-04-30',
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['balance_due'], Decimal('125.75'))
+        self.assertEqual(response.data['paid_amount'], '0.00')
+        self.assertEqual(response.data['status'], InvoiceStatus.UNPAID)
 
     def test_invoice_api_blocks_ledger_edits_and_audits_metadata(self):
         self.api.force_authenticate(self.admin)
@@ -657,6 +668,39 @@ class FinanceTests(TestCase):
         self.assertNotContains(day_book, cheque.receipt_number)
         prior_day = self.client.get(reverse('finance-day-book'), {'date': (today - timedelta(days=1)).isoformat()})
         self.assertContains(prior_day, 'No payment receipts found.')
+
+    def test_day_book_records_collection_and_reversal_on_their_posting_dates(self):
+        self.client.force_login(self.admin)
+        day_book_url = reverse('finance-day-book')
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        prior_collection_time = timezone.make_aware(datetime.combine(yesterday, time(23, 55)))
+        reversal_time = timezone.make_aware(datetime.combine(today, time(0, 5)))
+        with patch('django.utils.timezone.now', return_value=prior_collection_time):
+            prior_payment = FinanceService.record_payment(self.invoice.pk, '30.00', 'CASH', '', self.admin)
+        with patch('django.utils.timezone.now', return_value=reversal_time):
+            FinanceService.reverse_payment(prior_payment.pk, 'Duplicate entry', self.admin)
+            same_day_payment = FinanceService.record_payment(self.invoice.pk, '25.00', 'CHEQUE', '28', self.admin)
+            FinanceService.reverse_payment(same_day_payment.pk, 'Void cheque', self.admin)
+
+        collection_day = self.client.get(day_book_url, {'date': yesterday.isoformat()})
+        self.assertContains(collection_day, prior_payment.receipt_number)
+        self.assertContains(collection_day, '>Recorded<')
+        self.assertNotContains(collection_day, '>Reversed<')
+        self.assertNotContains(collection_day, '−₹30.00')
+
+        reversal_day = self.client.get(day_book_url, {'date': today.isoformat(), 'filter': 'CASH'})
+        self.assertContains(reversal_day, prior_payment.receipt_number)
+        self.assertContains(reversal_day, '>Reversed<')
+        self.assertContains(reversal_day, '−₹30.00')
+        self.assertNotContains(reversal_day, '>Recorded<')
+        self.assertNotContains(reversal_day, same_day_payment.receipt_number)
+
+        same_day = self.client.get(day_book_url, {'date': today.isoformat(), 'q': same_day_payment.receipt_number})
+        self.assertContains(same_day, '>Recorded<')
+        self.assertContains(same_day, '>₹25.00<')
+        self.assertContains(same_day, '−₹25.00')
+        self.assertNotContains(same_day, prior_payment.receipt_number)
 
 
 class ConcurrentFinanceTests(TransactionTestCase):

@@ -3,8 +3,9 @@ from datetime import datetime, time
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
-from django.db.models.functions import Concat, NullIf, Round
+from django.db import connection
+from django.db.models import CharField, Count, F, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Cast, Coalesce, Collate, Concat, NullIf, Round
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -12,6 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from apps.academics.models import SchoolClass
+from apps.audit.models import AuditAction, AuditLog
 from apps.finance.access import filter_fee_structures, filter_student_finance, finance_scopes, has_global_scope
 from apps.finance.forms import DuesFilterForm, FeeStructureFilterForm
 from apps.finance.models import FeeHead, FeeStructure, InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
@@ -220,7 +222,22 @@ def receipts(request, cheques=False, day_book=False):
         # Datetime bounds avoid database-side time zone conversion on local MySQL installs.
         start = timezone.make_aware(datetime.combine(selected_date, time.min))
         end = timezone.make_aware(datetime.combine(selected_date, time.max))
-        queryset = queryset.filter(created_at__range=(start, end))
+        recorded_on_day = Q(created_at__range=(start, end))
+        # The audit entry records when the reversal was posted for this receipt.
+        payment_id = Cast(OuterRef('pk'), CharField(max_length=100))
+        if connection.vendor == 'mysql':
+            # The text cast inherits the connection collation, which can differ from the audit table.
+            payment_id = Collate(payment_id, 'utf8mb4_bin')
+        reversals = AuditLog.objects.filter(
+            module='finance', action=AuditAction.PAYMENT_REVERSAL, entity_type='PaymentTransaction',
+            entity_id=payment_id, created_at__range=(start, end),
+        ).order_by('-created_at', '-pk')
+        queryset = queryset.annotate(
+            recorded_on_day=recorded_on_day,
+            reversal_at=Subquery(reversals.values('created_at')[:1]),
+        ).filter(recorded_on_day | Q(reversal_at__isnull=False)).order_by(
+            Coalesce('reversal_at', 'created_at').desc(), '-pk',
+        )
 
     return render_list(
         request, 'receipts', queryset,

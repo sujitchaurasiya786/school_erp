@@ -179,6 +179,10 @@ class StudentServiceTests(TestCase):
             admission_date=date(2026, 4, 1),
             status=StudentStatus.ACTIVE
         )
+        for student in (self.student, s2):
+            ClassEnrollment.objects.create(
+                student=student, academic_year=self.year, class_name='Class 1', section_name='A'
+            )
         promotions = [
             {'student_id': self.student.id, 'action': 'PROMOTE', 'target_class': 'Class 2', 'target_section': 'A', 'roll_number': 1},
             {'student_id': s2.id, 'action': 'DETAIN', 'target_class': 'Class 1', 'target_section': 'A', 'roll_number': 2},
@@ -197,6 +201,30 @@ class StudentServiceTests(TestCase):
         self.assertEqual(enr1.class_name, 'Class 2')
         enr2 = ClassEnrollment.objects.get(student=s2, academic_year=self.next_year)
         self.assertEqual(enr2.class_name, 'Class 1')
+
+    def test_class_promotion_requires_source_enrollment_and_a_later_target_year(self):
+        promotion = {
+            'student_id': self.student.pk,
+            'action': 'PROMOTE',
+            'target_class': 'Class 2',
+            'target_section': 'A',
+        }
+        result = StudentService.promote_class_with_retention(self.year, self.next_year, [promotion])
+        self.assertEqual(result['skipped'], 1)
+        self.assertFalse(ClassEnrollment.objects.filter(student=self.student).exists())
+
+        enrollment = ClassEnrollment.objects.create(
+            student=self.student, academic_year=self.year, class_name='Class 1', section_name='A'
+        )
+        with self.assertRaises(SchoolERPException):
+            StudentService.promote_class_with_retention(self.year, self.year, [promotion])
+        with self.assertRaises(SchoolERPException):
+            StudentService.promote_class_with_retention(
+                self.year, self.next_year, [{**promotion, 'target_class': ''}]
+            )
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.class_name, 'Class 1')
+        self.assertFalse(ClassEnrollment.objects.filter(student=self.student, academic_year=self.next_year).exists())
 
     def test_link_and_unlink_siblings(self):
         s2 = Student.objects.create(

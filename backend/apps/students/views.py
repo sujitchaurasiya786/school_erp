@@ -191,7 +191,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
 
 class GuardianViewSet(viewsets.ModelViewSet):
-    queryset = Guardian.objects.all()
+    queryset = Guardian.objects.order_by('pk')
     serializer_class = GuardianSerializer
     permission_classes = [IsAuthenticated, HasDynamicPermission]
     module_name = 'students'

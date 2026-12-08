@@ -94,12 +94,12 @@ class Command(BaseCommand):
                 "code": "system_admin",
                 "name": "System Administrator",
                 "description": (
-                    "Administrative baseline role for system administration. Note: Per SRS §6.4, "
-                    "Django superusers (is_superuser=True) automatically possess full ERP access across "
-                    "all modules without requiring dynamic role assignments."
+                    "Baseline role for system administration. Payroll and confidential grievances "
+                    "require dedicated role assignments."
                 ),
-                # Baseline system role grants full administrative permissions
-                "perm_filter": lambda codename, p: True,
+                "perm_filter": lambda codename, p: codename not in {
+                    "hrms.payroll.view", "hrms.payroll.run", "helpdesk.grievance.view",
+                },
             },
             {
                 "code": "principal",

@@ -567,6 +567,11 @@ class StudentService:
             'roll_number': int | None
           }
         """
+        if source_academic_year is None:
+            raise SchoolERPException("Select a source academic year.")
+        if target_academic_year.start_date <= source_academic_year.start_date:
+            raise SchoolERPException("Select a target academic year after the source academic year.")
+
         results = {
             'promoted': 0,
             'detained': 0,
@@ -579,22 +584,27 @@ class StudentService:
         for item in promotions:
             s_id = item.get('student_id')
             action = item.get('action', 'PROMOTE')
-            target_class = item.get('target_class')
+            target_class = str(item.get('target_class') or '').strip()
             target_section = item.get('target_section', 'A')
             roll_number = item.get('roll_number')
 
             try:
-                student = Student.objects.get(id=s_id)
+                student = Student.objects.select_for_update().get(
+                    id=s_id, enrollments__academic_year=source_academic_year
+                )
             except Student.DoesNotExist:
                 results['skipped'] += 1
                 continue
+
+            if action in ('PROMOTE', 'DETAIN') and not target_class:
+                raise SchoolERPException("Select a target class for each student being promoted or detained.")
 
             if action == 'PROMOTE':
                 enrollment, _ = ClassEnrollment.objects.update_or_create(
                     student=student,
                     academic_year=target_academic_year,
                     defaults={
-                        'class_name': str(target_class).strip(),
+                        'class_name': target_class,
                         'section_name': str(target_section).strip(),
                         'roll_number': roll_number
                     }
@@ -609,7 +619,7 @@ class StudentService:
                     student=student,
                     academic_year=target_academic_year,
                     defaults={
-                        'class_name': str(target_class).strip(),
+                        'class_name': target_class,
                         'section_name': str(target_section).strip(),
                         'roll_number': roll_number
                     }
