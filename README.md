@@ -17,3 +17,39 @@ After deploying the first phase, run `python backend/manage.py sync_permissions`
 and assign the finance permissions to applicable roles. Fee setup and invoice
 management require school-wide assignments. Receipt viewing, payment collection,
 and reversal are separate permissions. Invoice edits cover title and due date.
+
+## Codex subagents
+
+Open this repository as a trusted local Codex project, then start a chat and ask
+for a profile by name. Include the ERP workflow, what the agent may change, and
+what result you want. Codex delegates the task and brings the result back to the
+main chat. Inspect agent threads in the app or use `/subagents` in the interactive
+CLI. [Codex subagent documentation](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+
+Try one of these prompts in your project chat.
+
+- “Use `api-tester` to run the existing fee receipt tests and report any failures. Keep the review read-only.”
+- “Have `backend-architect` implement the fee refund change in SRS §3.5. Then have `api-tester` verify the refund workflow and `code-reviewer` review the diff.”
+- “In parallel, have `accessibility-auditor` review keyboard navigation on the fee collection screen and `bookkeeper-controller` review how reversals appear in the day book. Return both sets of findings in one summary.”
+
+### Available profiles
+
+These 15 project profiles are adapted from [Agency Agents](https://github.com/msitarzewski/agency-agents/).
+
+| Profile | When to use it |
+| --- | --- |
+| [backend-architect](.codex/agents/backend-architect.toml) | Django services, DRF endpoints, and transactional workflows |
+| [frontend-developer](.codex/agents/frontend-developer.toml) | Django dashboard templates and the React attendance interface |
+| [database-optimizer](.codex/agents/database-optimizer.toml) | MySQL queries, indexes, migrations, and locking |
+| [api-tester](.codex/agents/api-tester.toml) | API contracts, role and scope checks, and workflow regressions |
+| [code-reviewer](.codex/agents/code-reviewer.toml) | Diff review for correctness, data integrity, and regressions |
+| [appsec-engineer](.codex/agents/appsec-engineer.toml) | Defensive review of RBAC, private data, and audit trails |
+| [test-automation-engineer](.codex/agents/test-automation-engineer.toml) | Browser tests for admissions, attendance, and fee collection |
+| [accessibility-auditor](.codex/agents/accessibility-auditor.toml) | Keyboard, screen-reader, and accessibility review |
+| [ui-designer](.codex/agents/ui-designer.toml) | Dashboard layout, navigation, forms, and interaction states |
+| [analytics-reporter](.codex/agents/analytics-reporter.toml) | Operational metrics, dashboards, and exports |
+| [bookkeeper-controller](.codex/agents/bookkeeper-controller.toml) | Fee reconciliation, reversals, refunds, and approval controls |
+| [technical-writer](.codex/agents/technical-writer.toml) | Setup instructions, API references, and staff guides |
+| [senior-project-manager](.codex/agents/senior-project-manager.toml) | SRS implementation phases and acceptance criteria |
+| [devops-automator](.codex/agents/devops-automator.toml) | CI, environment setup, migrations, and releases |
+| [ai-engineer](.codex/agents/ai-engineer.toml) | Planned AI and School Intelligence features |
