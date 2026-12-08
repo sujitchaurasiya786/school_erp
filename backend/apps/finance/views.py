@@ -136,9 +136,12 @@ class StudentInvoiceViewSet(FinanceConfigurationViewSet):
         invoice = self.get_object()
         if not isinstance(request.data, Mapping):
             raise ParseError('Expected payment details as an object.')
+        submission_id = request.headers.get('Idempotency-Key', request.data.get('submission_id'))
+        if not isinstance(submission_id, str) or len(submission_id) > 128 or not submission_id.strip():
+            raise ParseError('Send an Idempotency-Key or submission_id of 1 to 128 characters for this payment.')
         payment = FinanceService.record_payment(
             invoice.pk, request.data.get('amount'), request.data.get('payment_mode', 'CASH'),
-            request.data.get('reference_number', ''), request.user,
+            request.data.get('reference_number', ''), request.user, submission_id=submission_id.strip(),
         )
         return Response(PaymentTransactionSerializer(payment).data, status=status.HTTP_201_CREATED)
 

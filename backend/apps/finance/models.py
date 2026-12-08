@@ -81,9 +81,13 @@ class StudentInvoice(TimeStampedModel):
     def __str__(self):
         return f"{self.invoice_number} - {self.student.admission_number}: ₹{self.total_amount}"
 
+    @staticmethod
+    def calculate_balance(total, fine, paid, concession):
+        return (total + fine) - (paid + concession)
+
     @property
     def balance_due(self):
-        return (self.total_amount + self.fine_amount) - (self.paid_amount + self.concession_amount)
+        return self.calculate_balance(self.total_amount, self.fine_amount, self.paid_amount, self.concession_amount)
 
 
 class PaymentTransaction(TimeStampedModel):

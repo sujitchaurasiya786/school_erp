@@ -11,6 +11,7 @@ from apps.admissions.models import (
     DocumentStatus, SeatQuota
 )
 from apps.admissions.services import AdmissionService
+from apps.audit.models import AuditAction, AuditLog
 from apps.identity.models import User, UserType
 from apps.rbac.models import ActionCode, ModuleCode, Permission, Role, ScopeType, UserRoleAssignment
 from apps.school_config.models import AcademicYear
@@ -519,6 +520,68 @@ class AdmissionsWebViewsTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(AdmissionApplication.objects.filter(first_name='Aanya', last_name='Singh').exists())
 
+    def test_submitted_application_can_be_corrected_from_dashboard(self):
+        self.client.force_login(self.superuser)
+        detail_url = f'/dashboard/admissions/applications/{self.app.pk}/'
+        edit_url = f'{detail_url}edit/'
+        self.assertContains(self.client.get(detail_url), 'Edit Application')
+        form_page = self.client.get(edit_url)
+        self.assertContains(form_page, 'Edit admission application')
+        self.assertEqual(form_page.context['form'].initial['first_name'], 'Diya')
+
+        payload = {
+            'academic_year': self.year.pk, 'applying_class': 'Class 1', 'first_name': 'Diya',
+            'last_name': 'Kapur', 'date_of_birth': '2020-06-20', 'gender': 'F',
+            'father_name': 'Sunil Kapoor', 'guardian_phone': '9811776655',
+            'guardian_relation': 'Father', 'category': 'GENERAL',
+            'address': 'Corrected address', 'city': 'Noida', 'district': 'Gautam Buddha Nagar',
+            'state': 'Uttar Pradesh', 'pincode': '201301', 'same_as_current_address': 'on',
+            'declaration_accepted': 'on',
+        }
+        saved = self.client.post(edit_url, payload)
+        self.assertEqual(saved.status_code, 302, saved.context['form'].errors if saved.context else '')
+        self.assertRedirects(saved, detail_url)
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.last_name, 'Kapur')
+        self.assertEqual(self.app.address, 'Corrected address')
+        self.assertEqual(self.app.status, ApplicationStatus.SUBMITTED)
+        audit = AuditLog.objects.get(
+            module='admissions', entity_type='AdmissionApplication', entity_id=str(self.app.pk),
+            action=AuditAction.UPDATE,
+        )
+        for field in ('address', 'city', 'district', 'state', 'pincode'):
+            permanent_field = f'permanent_{field}'
+            self.assertEqual(getattr(self.app, permanent_field), payload[field])
+            self.assertEqual(audit.changes[permanent_field]['after'], payload[field])
+
+        # Repair stale stored copies even when the submitted checkbox and current address are unchanged.
+        AdmissionApplication.objects.filter(pk=self.app.pk).update(permanent_city='')
+        self.assertRedirects(self.client.post(edit_url, payload), detail_url)
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.permanent_city, 'Noida')
+
+        invalid = self.client.post(edit_url, {**payload, 'guardian_phone': '123'})
+        self.assertEqual(invalid.status_code, 200)
+        self.assertContains(invalid, 'Primary mobile number must be exactly 10 digits')
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.guardian_phone, '9811776655')
+
+        self.app.status = ApplicationStatus.APPROVED
+        self.app.save(update_fields=['status'])
+        self.assertRedirects(self.client.post(edit_url, {**payload, 'last_name': 'Kapoor'}), detail_url)
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.status, ApplicationStatus.UNDER_REVIEW)
+
+        self.app.status = ApplicationStatus.ADMITTED
+        self.app.save(update_fields=['status'])
+        self.assertNotContains(self.client.get(detail_url), 'Edit Application')
+        self.assertRedirects(self.client.get(edit_url), detail_url)
+
+        user = User.objects.create_user(username='unassigned_editor', email='unassigned_editor@example.com')
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, payload).status_code, 403)
+
     def test_application_detail_and_workflow_actions(self):
         self.client.force_login(self.superuser)
 
@@ -555,6 +618,28 @@ class AdmissionsWebViewsTests(TestCase):
         self.app.refresh_from_db()
         self.assertEqual(self.app.status, ApplicationStatus.ADMITTED)
         self.assertIsNotNone(self.app.converted_student_id)
+        student = Student.objects.get(student_id=self.app.converted_student_id)
+        detail = self.client.get(f'/dashboard/admissions/applications/{self.app.pk}/')
+        self.assertContains(detail, f'/dashboard/students/{student.pk}/')
+        self.assertContains(detail, 'View Student Profile')
+
+    def test_admitted_application_without_student_is_flagged(self):
+        self.client.force_login(self.superuser)
+        self.app.status = ApplicationStatus.ADMITTED
+        self.app.save(update_fields=['status'])
+        detail = self.client.get(f'/dashboard/admissions/applications/{self.app.pk}/')
+        self.assertContains(detail, 'Student record missing')
+        self.assertNotContains(detail, 'View Student Profile')
+
+    def test_evaluation_cannot_mark_application_converted(self):
+        self.client.force_login(self.superuser)
+        url = f'/dashboard/admissions/applications/{self.app.pk}/'
+        self.assertNotContains(self.client.get(url), '<option value="ADMITTED"')
+        response = self.client.post(url, {'action': 'record_evaluation', 'status': ApplicationStatus.ADMITTED})
+        self.assertEqual(response.status_code, 302)
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.status, ApplicationStatus.SUBMITTED)
+        self.assertFalse(Student.objects.exists())
 
     def test_seat_quotas_view_get_save_and_delete(self):
         self.client.force_login(self.superuser)

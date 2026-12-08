@@ -1,14 +1,18 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
+from threading import Barrier
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.db import connections
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.academics.models import SchoolClass, Section, Stream
 from apps.audit.models import AuditAction, AuditLog
+from apps.finance.billing import billing_candidates, billing_period, billing_snapshot, generate_invoices
 from apps.finance.models import FeeFrequency, FeeHead, FeeStructure, InvoiceStatus, StudentInvoice
 from apps.finance.serializers import FeeStructureSerializer
 from apps.finance.services import FinanceService
@@ -109,7 +113,7 @@ class FinanceTests(TestCase):
         ClassEnrollment.objects.create(
             student=self.student, academic_year=self.year, class_name=school_class.name, section_name='A',
         )
-        response = self.api.post(pay_url, {'amount': '10.00'})
+        response = self.api.post(pay_url, {'amount': '10.00', 'submission_id': 'section-collection'})
         self.assertEqual(response.status_code, 201, response.data)
         invoice_url = reverse('student-invoice-detail', args=[self.invoice.pk])
         self.assertEqual(self.api.get(invoice_url).data['payments'], [])
@@ -346,20 +350,23 @@ class FinanceTests(TestCase):
     def test_invalid_payments_and_repeat_reversal_preserve_balance(self):
         self.api.force_authenticate(self.admin)
         pay_url = reverse('student-invoice-pay', args=[self.invoice.pk])
+        headers = {'Idempotency-Key': 'offline-payment'}
+        self.assertEqual(self.api.post(pay_url, {'amount': '10.00'}).status_code, 400)
         for data in (
             {'amount': 'NaN'}, {'amount': '1.001'}, {'amount': '5000.01'},
-            {'amount': '10', 'payment_mode': 'UPI'}, {'amount': '10', 'payment_mode': 'CARD'},
+            {'amount': '10', 'payment_mode': 'UPI'}, {'amount': '10', 'payment_mode': 'CHEQUE'},
+            {'amount': '10', 'payment_mode': 'CARD'},
         ):
             with self.subTest(data=data):
-                self.assertEqual(self.api.post(pay_url, data).status_code, 400)
+                self.assertEqual(self.api.post(pay_url, data, headers=headers).status_code, 400)
         self.assertFalse(self.invoice.payments.exists())
         self.invoice.status = InvoiceStatus.CANCELLED
         self.invoice.save(update_fields=['status'])
-        self.assertEqual(self.api.post(pay_url, {'amount': '10'}).status_code, 400)
+        self.assertEqual(self.api.post(pay_url, {'amount': '10'}, headers=headers).status_code, 400)
         self.invoice.status = InvoiceStatus.UNPAID
         self.invoice.save(update_fields=['status'])
 
-        receipt = self.api.post(pay_url, {'amount': '5000.00'})
+        receipt = self.api.post(pay_url, {'amount': '5000.00'}, headers=headers)
         self.assertEqual(receipt.status_code, 201, receipt.data)
         reverse_url = reverse('payment-transaction-reverse', args=[receipt.data['id']])
         self.assertEqual(self.api.post(reverse_url, {'reason': '   '}).status_code, 400)
@@ -372,6 +379,33 @@ class FinanceTests(TestCase):
             actor=self.admin, module='finance', entity_type='PaymentTransaction',
             action=AuditAction.PAYMENT_REVERSAL, entity_id=str(receipt.data['id']),
         ).count(), 1)
+
+    def test_api_partial_payment_retry_uses_the_same_receipt(self):
+        self.api.force_authenticate(self.admin)
+        url = reverse('student-invoice-pay', args=[self.invoice.pk])
+        data = {'amount': '1000.00', 'payment_mode': 'CHEQUE', 'reference_number': 'CH-008'}
+        first = self.api.post(url, data, headers={'Idempotency-Key': 'payment-008'})
+        retry = self.api.post(url, {**data, 'submission_id': 'payment-008'})
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(retry.status_code, 201, retry.data)
+        self.assertEqual(first.data['receipt_number'], retry.data['receipt_number'])
+        self.assertEqual(self.api.post(url, {**data, 'amount': '1100', 'submission_id': 'payment-008'}).status_code, 400)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.paid_amount, Decimal('1000.00'))
+        self.assertEqual(self.invoice.payments.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(entity_type='PaymentTransaction', action=AuditAction.CREATE).count(), 1)
+
+    def test_billing_periods_are_anchored_to_the_academic_year(self):
+        for frequency, expected in (
+            (FeeFrequency.MONTHLY, date(2027, 2, 1)),
+            (FeeFrequency.QUARTERLY, date(2027, 1, 1)),
+            (FeeFrequency.HALF_YEARLY, date(2026, 10, 1)),
+            (FeeFrequency.ANNUAL, date(2026, 4, 1)),
+            (FeeFrequency.ONE_TIME, date(2026, 4, 1)),
+        ):
+            with self.subTest(frequency=frequency):
+                structure = FeeStructure(academic_year=self.year, frequency=frequency)
+                self.assertEqual(billing_period(structure, date(2027, 2, 14)), expected)
 
     def test_dashboard_billing_previews_and_skips_an_existing_period(self):
         self.client.force_login(self.admin)
@@ -412,6 +446,109 @@ class FinanceTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(
             module='finance', entity_type='StudentInvoice', action=AuditAction.CREATE, entity_id=str(invoice.pk),
         ).count(), 1)
+
+    def test_accountant_bills_collects_prints_and_reconciles_class_eight_dues(self):
+        accountant = User.objects.create_user(username='accounts', email='accounts@example.com', user_type=UserType.ACCOUNTANT)
+        for permission, action in (
+            ('finance.invoice.view', 'view'), ('finance.invoice.manage', 'change'),
+            ('finance.payment.view', 'view'), ('finance.payment.record', 'add'), ('finance.payment.reverse', 'change'),
+        ):
+            self.grant(accountant, permission, action=action)
+        self.client.force_login(accountant)
+        head = FeeHead.objects.create(name='Tuition', code='TUITION')
+        structure = FeeStructure.objects.create(academic_year=self.year, class_name='Class 8', fee_head=head, amount=1500)
+        wrong_class = FeeStructure.objects.create(academic_year=self.year, class_name='Class 9', fee_head=head, amount=1500)
+        previous_year = AcademicYear.objects.create(
+            name='2025-2026', start_date=date(2025, 4, 1), end_date=date(2026, 3, 31),
+        )
+        wrong_year = FeeStructure.objects.create(academic_year=previous_year, class_name='Class 8', fee_head=head, amount=1500)
+        ClassEnrollment.objects.create(student=self.student, academic_year=self.year, class_name='Class 8', section_name='A')
+        self.invoice.status = InvoiceStatus.CANCELLED
+        self.invoice.save(update_fields=['status'])
+        other_student = Student.objects.create(
+            admission_number='ADM-FIN-008', first_name='Different', last_name='Student', gender='F',
+            date_of_birth=self.student.date_of_birth, primary_guardian=self.guardian, admission_date=self.student.admission_date,
+        )
+        ClassEnrollment.objects.create(student=other_student, academic_year=self.year, class_name='Class 8', section_name='A')
+        StudentInvoice.objects.create(
+            invoice_number='INV-OTHER-CLASS-8', student=other_student, academic_year=self.year,
+            title='Tuition', total_amount=1500, due_date=self.invoice.due_date,
+        )
+        billing_url = reverse('finance-billing')
+        picker_url = reverse('finance-billing-students')
+        self.assertContains(self.client.get(billing_url), 'list="billing-students"')
+        self.assertEqual(self.client.get(picker_url, {'structure': structure.pk}).json()['students'], [
+            {'admission_number': student.admission_number, 'name': student.full_name}
+            for student in (other_student, self.student)
+        ])
+        self.assertEqual(self.client.get(picker_url, {'structure': wrong_class.pk}).json()['students'], [])
+        self.assertEqual(self.client.get(picker_url, {'structure': wrong_year.pk}).json()['students'], [])
+        payload = {
+            'structure': structure.pk, 'admission_number': self.student.admission_number,
+            'billing_date': '2026-04-06', 'due_date': '2026-04-20', 'total_amount': '1.00',
+        }
+        self.assertContains(self.client.post(billing_url, {**payload, 'structure': wrong_class.pk}), 'No active enrolled students')
+        self.assertContains(self.client.post(billing_url, {
+            **payload, 'structure': wrong_year.pk, 'billing_date': '2025-04-06', 'due_date': '2025-04-20',
+        }), 'No active enrolled students')
+        preview = self.client.post(billing_url, payload)
+        self.assertContains(preview, self.student.full_name)
+        self.assertContains(preview, '₹1,500.00')
+        self.assertEqual(preview.context['period'], date(2026, 4, 1))
+        generate = {**payload, 'action': 'generate', 'preview': preview.context['preview']}
+        for _ in range(2):
+            self.assertRedirects(self.client.post(billing_url, generate), reverse('finance-invoices'))
+        invoice = StudentInvoice.objects.get(invoice_number__startswith='BILL-')
+        self.assertEqual(invoice.student, self.student)
+        self.assertEqual(invoice.total_amount, Decimal('1500.00'))
+        self.assertEqual(self.client.post(billing_url, {**payload, 'billing_date': '2026-04-14'}).context['new_count'], 0)
+        structure.amount = 1800
+        structure.save(update_fields=['amount'])
+
+        invoice_url = reverse('finance-invoice-detail', args=[invoice.pk])
+        token = self.client.get(invoice_url).context['form'].initial['submission_id']
+        collection = {'submission_id': token, 'amount': '1000.00', 'payment_mode': 'UPI', 'reference_number': 'UPI-008'}
+        receipt_url = self.client.post(invoice_url, collection).url
+        self.assertRedirects(self.client.post(invoice_url, collection), receipt_url)
+        payment = invoice.payments.get()
+        receipt = self.client.get(receipt_url)
+        for content in (
+            'window.print()', payment.receipt_number, self.student.full_name, invoice.invoice_number,
+            '₹1,000.00', 'UPI / Net Banking', 'UPI-008', timezone.localtime(payment.created_at).strftime('%d %b %Y'),
+        ):
+            self.assertContains(receipt, content)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, InvoiceStatus.PARTIALLY_PAID)
+        self.assertEqual(invoice.balance_due, Decimal('500.00'))
+        detail = self.client.get(invoice_url)
+        self.assertContains(detail, '₹500.00')
+        self.assertContains(detail, 'Partially Paid')
+        dues_url = reverse('finance-dues')
+        filters = {'year': self.year.pk, 'class': 'Class 8', 'q': self.student.full_name}
+        dues = self.client.get(dues_url, filters)
+        self.assertEqual(list(dues.context['page']), [invoice])
+        self.assertContains(dues, '₹500.00')
+        self.assertNotContains(dues, self.invoice.invoice_number)
+
+        overpayment = {**collection, 'amount': '500.01', 'submission_id': detail.context['form'].initial['submission_id']}
+        self.assertContains(self.client.post(invoice_url, overpayment), 'exceeds remaining balance')
+        self.assertRedirects(self.client.post(receipt_url, {'reason': 'Payment entered in error'}), receipt_url)
+        self.assertContains(self.client.get(receipt_url), 'Reversed payment')
+        self.assertContains(self.client.get(dues_url, filters), '₹1,500.00')
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.balance_due, Decimal('1500.00'))
+        self.assertEqual(invoice.status, InvoiceStatus.UNPAID)
+        self.assertEqual(invoice.payments.count(), 1)
+        self.assertEqual(set(AuditLog.objects.filter(
+            actor=accountant, entity_type='PaymentTransaction', entity_id=str(payment.pk),
+        ).values_list('action', flat=True)), {AuditAction.CREATE, AuditAction.PAYMENT_REVERSAL})
+
+        unauthorized = User.objects.create_user(username='unassigned', email='unassigned@example.com')
+        self.client.force_login(unauthorized)
+        self.assertEqual(self.client.post(billing_url, generate).status_code, 403)
+        self.assertEqual(self.client.post(invoice_url, collection).status_code, 403)
+        for url in (picker_url, receipt_url, dues_url):
+            self.assertEqual(self.client.get(url).status_code, 403)
 
     def test_dashboard_collects_prints_adjusts_and_reverses(self):
         self.client.force_login(self.admin)
@@ -502,7 +639,7 @@ class FinanceTests(TestCase):
         self.assertContains(overview, url.replace('&', '&amp;').replace('+', '%20'))
         defaulters = self.client.get(url)
         self.assertEqual([invoice.pk for invoice in defaulters.context['page']], [self.invoice.pk])
-        self.assertContains(defaulters, 'name="class" value="Class 7 &amp; A"')
+        self.assertContains(defaulters, '<option value="Class 7 &amp; A" selected>Class 7 &amp; A</option>', html=True)
         self.assertContains(self.client.get(reverse('finance-concessions')), self.invoice.invoice_number)
         self.assertContains(self.client.get(reverse('finance-fines')), self.invoice.invoice_number)
         self.assertContains(self.client.get(reverse('finance-reports')), 'Fee Reports')
@@ -520,3 +657,58 @@ class FinanceTests(TestCase):
         self.assertNotContains(day_book, cheque.receipt_number)
         prior_day = self.client.get(reverse('finance-day-book'), {'date': (today - timedelta(days=1)).isoformat()})
         self.assertContains(prior_day, 'No payment receipts found.')
+
+
+class ConcurrentFinanceTests(TransactionTestCase):
+    def submit_twice(self, submit):
+        start = Barrier(2, timeout=10)
+
+        def submit_on_separate_connection():
+            try:
+                start.wait()
+                return submit()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(submit_on_separate_connection)
+            second = pool.submit(submit_on_separate_connection)
+            return first.result(), second.result()
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_simultaneous_invoice_generation_and_payment_retries(self):
+        accountant = User.objects.create_user(username='accounts', email='accounts@example.com')
+        year = AcademicYear.objects.create(name='2026-2027', start_date=date(2026, 4, 1), end_date=date(2027, 3, 31))
+        guardian = Guardian.objects.create(first_name='Sunil', relationship='Father', phone='9812345678')
+        student = Student.objects.create(
+            admission_number='ADM-FIN-008', first_name='Kavya', last_name='Sharma', date_of_birth=date(2014, 8, 20),
+            gender='F', primary_guardian=guardian, admission_date=year.start_date,
+        )
+        ClassEnrollment.objects.create(student=student, academic_year=year, class_name='Class 8', section_name='A')
+        head = FeeHead.objects.create(name='Tuition', code='TUITION')
+        structure = FeeStructure.objects.create(academic_year=year, class_name='Class 8', fee_head=head, amount=1500)
+        structure.refresh_from_db()
+        billing_date, due_date = date(2026, 4, 6), date(2026, 4, 20)
+        period, numbers = billing_candidates(structure, billing_date, student.admission_number)
+        snapshot = billing_snapshot(structure, period, due_date, numbers)
+
+        def generate():
+            return generate_invoices(
+                structure, billing_date, due_date, student.admission_number, accountant, snapshot=snapshot,
+            )
+
+        self.assertCountEqual(self.submit_twice(generate), [(1, 0), (0, 1)])
+        invoice = StudentInvoice.objects.get()
+
+        def collect():
+            return FinanceService.record_payment(
+                invoice.pk, '1000.00', 'CASH', '', accountant, submission_id='concurrent-collection',
+            ).pk
+
+        payment = invoice.payments.model
+        first, second = self.submit_twice(collect)
+        self.assertEqual(first, second)
+        self.assertEqual(payment.objects.count(), 1)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.balance_due, Decimal('500.00'))
+        self.assertEqual(AuditLog.objects.filter(action=AuditAction.CREATE, module='finance').count(), 2)

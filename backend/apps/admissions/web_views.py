@@ -4,7 +4,8 @@ Admissions Web Views — Dashboard views for Applications, Evaluations, Seat Quo
 from datetime import datetime
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -15,10 +16,12 @@ from apps.admissions.models import (
     DocumentStatus, SeatQuota, StudentCategory
 )
 from apps.admissions.services import AdmissionService
+from apps.admissions.forms import AdmissionApplicationEditForm
 from apps.audit.models import AuditAction
 from apps.audit.services import AuditService
 from apps.rbac.services import RBACService
 from apps.school_config.models import AcademicYear
+from apps.students.models import Student
 from common.exceptions import BusinessConflictError
 
 BLOOD_GROUP_CHOICES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
@@ -317,6 +320,10 @@ def application_detail_view(request, pk):
         pk=pk
     )
 
+    converted_student = None
+    if app.status == ApplicationStatus.ADMITTED and app.converted_student_id:
+        converted_student = Student.objects.filter(student_id=app.converted_student_id).first()
+
     can_change = _check_admissions_permission(request, 'admissions.application.change')
     can_approve = _check_admissions_permission(request, 'admissions.application.approve')
 
@@ -464,14 +471,69 @@ def application_detail_view(request, pk):
 
     context = {
         'app': app,
+        'converted_student': converted_student,
+        'can_view_student': _check_admissions_permission(request, 'students.profile.view'),
         'documents': app.documents.all(),
         'sections': sections,
         'can_change': can_change,
         'can_approve': can_approve,
-        'status_choices': ApplicationStatus.choices,
+        'status_choices': [
+            (value, label) for value, label in ApplicationStatus.choices
+            if value in (
+                ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
+                ApplicationStatus.DOCUMENTS_VERIFIED, ApplicationStatus.TEST_SCHEDULED,
+            )
+        ],
         'doc_status_choices': DocumentStatus.choices,
     }
     return render(request, 'dashboard/admissions/application_detail.html', context)
+
+
+@login_required(login_url='login')
+def application_edit_view(request, pk):
+    if not _check_admissions_permission(request, 'admissions.application.change'):
+        raise PermissionDenied
+
+    with transaction.atomic():
+        application = get_object_or_404(AdmissionApplication.objects.select_for_update(), pk=pk)
+        if application.status == ApplicationStatus.ADMITTED:
+            messages.error(request, 'This application has already been converted to a student. Edit the student profile.')
+            return redirect('admissions-application-detail', pk=pk)
+
+        form = AdmissionApplicationEditForm(
+            request.POST if request.method == 'POST' else None,
+            request.FILES if request.method == 'POST' else None,
+            instance=application,
+        )
+        if request.method == 'POST' and form.is_valid():
+            changes = {}
+            for name in form.fields:
+                before = str(form.initial[name])
+                after = str(application._meta.get_field(name).value_from_object(application))
+                if before != after:
+                    changes[name] = {'before': before, 'after': after}
+            if changes:
+                form.save()
+                if application.status in (ApplicationStatus.APPROVED, ApplicationStatus.WAITLIST):
+                    previous_status = application.status
+                    application.status = ApplicationStatus.UNDER_REVIEW
+                    application.save(update_fields=['status', 'updated_at'])
+                    changes['status'] = {'before': previous_status, 'after': application.status}
+                AuditService.log(
+                    action=AuditAction.UPDATE, module='admissions',
+                    entity_type='AdmissionApplication', entity_id=application.pk,
+                    actor=request.user, reason='Corrected submitted admission application',
+                    changes=changes, request=request,
+                )
+            messages.success(request, 'Application details saved.' + (
+                ' Review and approve the corrected application before conversion.'
+                if 'status' in changes else ''
+            ))
+            return redirect('admissions-application-detail', pk=pk)
+
+    return render(request, 'dashboard/admissions/application_edit.html', {
+        'app': application, 'form': form,
+    })
 
 
 @login_required(login_url='login')

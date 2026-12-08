@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
-from django.db.models.functions import NullIf, Round
+from django.db.models.functions import Concat, NullIf, Round
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -13,7 +13,7 @@ from django.views.decorators.http import require_safe
 
 from apps.academics.models import SchoolClass
 from apps.finance.access import filter_fee_structures, filter_student_finance, finance_scopes, has_global_scope
-from apps.finance.forms import FeeStructureFilterForm
+from apps.finance.forms import DuesFilterForm, FeeStructureFilterForm
 from apps.finance.models import FeeHead, FeeStructure, InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
 from apps.school_config.models import AcademicYear
 from apps.students.models import ClassEnrollment
@@ -26,7 +26,9 @@ FEE_SETUP_MANAGE = 'finance.fee_structure.manage'
 INVOICE_MANAGE = 'finance.invoice.manage'
 INVOICE_SEARCH = ('invoice_number', 'student__admission_number', 'student__first_name', 'student__last_name')
 NET_BILLED = F('total_amount') + F('fine_amount') - F('concession_amount')
-BALANCE = Round(NET_BILLED - F('paid_amount'), precision=2)
+BALANCE = Round(StudentInvoice.calculate_balance(
+    F('total_amount'), F('fine_amount'), F('paid_amount'), F('concession_amount'),
+), precision=2)
 ADJUSTMENTS = {
     'concession_amount': 'Concessions',
     'fine_amount': 'Charges & fines',
@@ -237,7 +239,11 @@ def receipts(request, cheques=False, day_book=False):
 @require_safe
 def dues(request, defaulters=False):
     scopes = require_finance_scopes(request, INVOICE_VIEW)
-    queryset = scoped_invoices(request.user, scopes).select_related('student', 'academic_year').exclude(
+    invoices = with_invoice_class(scoped_invoices(request.user, scopes))
+    class_names = invoices.order_by('billing_class').values_list('billing_class', flat=True).distinct()
+    unassigned = not request.GET.get('class') and request.GET.get('unassigned') == '1'
+    filter_form = DuesFilterForm(request.GET, class_names=class_names, unassigned=unassigned)
+    queryset = invoices.select_related('student', 'academic_year').exclude(
         status=InvoiceStatus.CANCELLED,
     ).annotate(balance=BALANCE).filter(balance__gt=0).order_by('due_date', 'pk')
     today = timezone.localdate()
@@ -247,25 +253,28 @@ def dues(request, defaulters=False):
     elif status == 'upcoming':
         queryset = queryset.filter(due_date__gte=today)
 
-    fixed_filters = {}
-    class_name = request.GET.get('class', '')
-    if 0 < len(class_name) <= 50:
-        queryset = with_invoice_class(queryset).filter(billing_class=class_name)
-        fixed_filters['class'] = class_name
-    elif request.GET.get('unassigned') == '1':
-        queryset = with_invoice_class(queryset).filter(billing_class__isnull=True)
-        fixed_filters['unassigned'] = '1'
-    year = request.GET.get('year', '')
-    if 0 < len(year) <= 19 and year.isascii() and year.isdecimal() and 0 < int(year) < 2**63:
-        queryset = queryset.filter(academic_year_id=int(year))
-        fixed_filters['year'] = year
+    selected_class = ''
+    if filter_form.is_valid():
+        year = filter_form.cleaned_data['year']
+        selected_class = filter_form.cleaned_data['class']
+        if year:
+            queryset = queryset.filter(academic_year=year)
+        if selected_class:
+            queryset = queryset.filter(billing_class=selected_class)
+        elif unassigned:
+            queryset = queryset.filter(billing_class__isnull=True)
+            selected_class = 'Unassigned class'
+    else:
+        queryset = queryset.none()
 
+    queryset = queryset.annotate(student_name=Concat('student__first_name', Value(' '), 'student__last_name'))
     return render_list(
-        request, 'invoices', queryset, INVOICE_SEARCH, title='Defaulters' if defaulters else 'Outstanding Dues',
-        search_label='Invoice number, name, or admission number', filter_label='Due date',
+        request, 'invoices', queryset, ('student_name', 'student__admission_number', 'invoice_number'),
+        title='Defaulters' if defaulters else 'Outstanding Dues',
+        search_label='Student name, admission number, or invoice number', filter_label='Due date',
         filter_choices=None if defaulters else (('overdue', 'Overdue'), ('upcoming', 'Due today or later')),
         selected_filter='' if defaulters else status,
-        fixed_filters=fixed_filters,
-        selected_class=fixed_filters.get('class') or ('Unassigned class' if 'unassigned' in fixed_filters else ''),
+        filter_form=filter_form, fixed_filters={'unassigned': '1'} if unassigned else {},
+        selected_class=selected_class,
         empty_message='No overdue invoices found.' if defaulters else 'No outstanding dues found.',
     )

@@ -18,6 +18,7 @@ urlpatterns = [
     path('day-book/', web_views.receipts, {'day_book': True}, name='finance-day-book'),
     path('reports/', web_views.overview, {'reports': True}, name='finance-reports'),
     path('billing/', web_actions.billing, name='finance-billing'),
+    path('billing/students/', web_actions.billing_students, name='finance-billing-students'),
     path('invoices/<int:pk>/', web_actions.invoice_detail, name='finance-invoice-detail'),
     path(
         'invoices/<int:pk>/concession/', web_actions.invoice_adjustment, {'kind': 'concession'},

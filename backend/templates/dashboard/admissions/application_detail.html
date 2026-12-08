@@ -9,7 +9,7 @@
                 <a href="{% url 'admissions-applications-list' %}?year={{ app.academic_year.pk }}" class="btn btn-sm btn-light border" title="Back to Applications">
                     <i class="ti ti-arrow-left"></i>
                 </a>
-                <h3 class="fw-bold mb-0 text-dark">Application: {{ app.application_number }}</h3>
+                <h1 class="h3 fw-bold mb-0 text-dark">Application {{ app.application_number }}</h1>
                 {% if app.status == 'SUBMITTED' %}
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle fs-6">{{ app.get_status_display }}</span>
                 {% elif app.status == 'DOCUMENTS_VERIFIED' %}
@@ -19,7 +19,11 @@
                 {% elif app.status == 'APPROVED' %}
                     <span class="badge bg-success-subtle text-success border border-success-subtle fs-6">{{ app.get_status_display }}</span>
                 {% elif app.status == 'ADMITTED' %}
-                    <span class="badge bg-success text-white fs-6"><i class="ti ti-check me-1"></i> Admitted Student #{{ app.converted_student_id }}</span>
+                    {% if converted_student %}
+                    <span class="badge bg-success text-white fs-6"><i class="ti ti-check me-1"></i> Admitted Student #{{ converted_student.student_id }}</span>
+                    {% else %}
+                    <span class="badge bg-danger text-white fs-6">Student record missing</span>
+                    {% endif %}
                 {% elif app.status == 'WAITLIST' %}
                     <span class="badge bg-secondary text-white fs-6">{{ app.get_status_display }}</span>
                 {% elif app.status == 'REJECTED' %}
@@ -29,6 +33,12 @@
             <p class="text-muted mb-0 small">Candidate: <strong>{{ app.first_name }} {{ app.last_name }}</strong> &bull; Applying for <strong>{{ app.applying_class }}</strong> ({{ app.academic_year.name }})</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            {% if can_change and app.status != 'ADMITTED' %}
+            <a href="{% url 'admissions-application-edit' app.pk %}" class="btn btn-outline-primary shadow-sm"><i class="ti ti-pencil me-1"></i> Edit Application</a>
+            {% endif %}
+            {% if converted_student and can_view_student %}
+            <a href="{% url 'students-student-detail' converted_student.pk %}" class="btn btn-outline-primary shadow-sm">View Student Profile</a>
+            {% endif %}
             {% if can_approve and app.status == 'APPROVED' %}
             <button type="button" class="btn btn-success shadow-sm" data-bs-toggle="modal" data-bs-target="#convertToStudentModal">
                 <i class="ti ti-user-check me-1"></i> Convert to Student

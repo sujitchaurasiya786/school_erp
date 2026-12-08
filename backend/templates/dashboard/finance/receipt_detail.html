@@ -34,7 +34,7 @@
                         {% else %}{{ payment.invoice.invoice_number }}{% endif %}
                         <span class="d-block text-muted">{{ payment.invoice.title }}</span>
                     </dd>
-                    <dt class="col-4">Recorded on</dt><dd class="col-8">{{ payment.created_at|date:"d M Y, H:i" }}</dd>
+                    <dt class="col-4">Payment date</dt><dd class="col-8">{{ payment.created_at|date:"d M Y, H:i" }}</dd>
                     <dt class="col-4">Payment mode</dt><dd class="col-8">{{ payment.get_payment_mode_display }}</dd>
                     {% if payment.reference_number %}<dt class="col-4">Reference</dt><dd class="col-8 text-break">{{ payment.reference_number }}</dd>{% endif %}
                 </dl>

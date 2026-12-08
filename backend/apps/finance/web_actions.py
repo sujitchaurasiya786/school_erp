@@ -3,21 +3,25 @@ from uuid import uuid4
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.audit.models import AuditAction
 from apps.finance.access import finance_scopes, has_global_scope
-from apps.finance.billing import billing_candidates, billing_snapshot, generate_invoices
+from apps.finance.billing import billable_enrollments, billing_candidates, billing_snapshot, generate_invoices
 from apps.finance.forms import AdjustmentForm, BillingForm, PaymentForm, ReversalForm
 from apps.finance.models import InvoiceStatus, StudentInvoice
 from apps.finance.services import FinanceService, audit_configuration
-from apps.finance.web_views import INVOICE_VIEW, RECEIPT_VIEW, require_finance_scopes, scoped_invoices, scoped_receipts
+from apps.finance.web_views import (
+    INVOICE_MANAGE, INVOICE_VIEW, RECEIPT_VIEW, require_finance_scopes, scoped_invoices, scoped_receipts,
+)
 from apps.school_config.models import SchoolProfile
+from apps.students.models import Student
 from common.exceptions import SchoolERPException
 
 
@@ -65,7 +69,7 @@ def edit_setup(request, form_class, heading, back_url, pk=None):
 @login_required(login_url='login')
 @require_http_methods(['GET', 'POST'])
 def billing(request):
-    require_global_management(request, 'finance.invoice.manage')
+    require_global_management(request, INVOICE_MANAGE)
     is_post = request.method == 'POST'
     form = BillingForm(request.POST if is_post else None, initial={'billing_date': timezone.localdate()})
     back_url = 'finance-invoices' if finance_scopes(request.user, INVOICE_VIEW) else 'home-dashboard'
@@ -86,11 +90,31 @@ def billing(request):
                 fee=structure.amount, subtotal=structure.amount * (len(numbers) - existing),
                 preview=signing.dumps(billing_snapshot(structure, period, due_date, numbers), salt=BILLING_PREVIEW_SALT),
             )
+            if details['admission_number']:
+                context['billing_student'] = Student.objects.filter(pk=next(iter(numbers))).first()
         except signing.BadSignature:
             form.add_error(None, 'Preview the invoices again before generating them.')
         except SchoolERPException as exc:
             form.add_error(None, str(exc.detail))
     return render(request, 'dashboard/finance/billing.html', context)
+
+
+@never_cache
+@login_required(login_url='login')
+@require_safe
+def billing_students(request):
+    require_global_management(request, INVOICE_MANAGE)
+    try:
+        structure = BillingForm().fields['structure'].clean(request.GET.get('structure'))
+    except ValidationError as exc:
+        raise Http404 from exc
+    enrollments = billable_enrollments(structure).select_related('student').only(
+        'student', 'student__first_name', 'student__last_name', 'student__admission_number',
+    ).order_by('student__first_name', 'student__last_name', 'student__admission_number')
+    return JsonResponse({'students': [
+        {'admission_number': enrollment.student.admission_number, 'name': enrollment.student.full_name}
+        for enrollment in enrollments
+    ]})
 
 
 @never_cache

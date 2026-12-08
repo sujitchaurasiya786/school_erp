@@ -46,12 +46,30 @@ class FeeStructureFilterForm(forms.Form):
             field.widget.attrs['class'] = 'form-select'
 
 
+class DuesFilterForm(forms.Form):
+    year = forms.ModelChoiceField(
+        label='Academic year', queryset=AcademicYear.objects.all(), required=False, empty_label='All',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+
+    def __init__(self, *args, class_names, unassigned, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['class'] = forms.ChoiceField(
+            label='Class', required=False, widget=forms.Select(attrs={'class': 'form-select'}),
+            choices=[('', 'Unassigned class' if unassigned else 'All'), *((name, name) for name in class_names if name)],
+        )
+
+
 class BillingForm(forms.Form):
     structure = forms.ModelChoiceField(queryset=FeeStructure.objects.none(), label='Fee structure')
-    billing_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}))
+    billing_date = forms.DateField(
+        label='Billing period', widget=forms.DateInput(attrs={'type': 'date'}),
+        help_text='Choose a date within the period. The fee frequency determines the period start.',
+    )
     due_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}))
     admission_number = forms.CharField(
-        required=False, max_length=30, help_text='Leave blank to bill all active students in the class.',
+        label='Student', required=False, max_length=30, widget=forms.TextInput(attrs={'list': 'billing-students'}),
+        help_text='Select a student or enter an admission number. Leave blank to bill all active students in the class.',
     )
 
     def __init__(self, *args, **kwargs):

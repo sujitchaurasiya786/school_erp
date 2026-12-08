@@ -235,11 +235,20 @@ class AdmissionService:
         except AdmissionApplication.DoesNotExist:
             raise ResourceNotFoundError(f"Admission application with ID {application_id} not found.")
 
+        evaluation_stages = {
+            ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
+            ApplicationStatus.DOCUMENTS_VERIFIED, ApplicationStatus.TEST_SCHEDULED,
+        }
+        if app.status not in evaluation_stages:
+            raise ValidationError('This application can no longer be changed through evaluation.')
+        if status and status not in evaluation_stages:
+            raise ValidationError('Use the approval or conversion action to change this status.')
+
         if test_score is not None:
             app.test_score = test_score
         if interview_remarks:
             app.interview_remarks = str(interview_remarks).strip()
-        if status and status in ApplicationStatus.values:
+        if status:
             app.status = status
 
         app.save()
