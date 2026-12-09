@@ -1,0 +1,55 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Late Fine Rules | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview approval-workspace">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti ti-clock"></i></span>
+            <div><h1>Late fine rules</h1><p>Set an annual rule and preview eligible invoices before posting charges.</p></div>
+        </div>
+        <a class="fee-overview__action fee-overview__action--primary" href="{% url 'finance-late-fine-create' %}"><i class="ti ti-plus" aria-hidden="true"></i> Add rule</a>
+    </header>
+
+    {% if rules %}
+    <div class="approval-columns">
+        <section class="approval-panel" aria-labelledby="fine-rules-heading">
+            <h2 id="fine-rules-heading" class="h5 mb-3">Academic year rules</h2>
+            <div class="list-group list-group-flush">
+                {% for rule in rules %}
+                <div class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <a class="fw-semibold" href="{% querystring rule=rule.pk %}"{% if rule.pk == selected_rule.pk %} aria-current="true"{% endif %}>{{ rule.academic_year.name }}</a>
+                        <span class="d-block text-muted small">₹{{ rule.amount|floatformat:'2g' }} · {{ rule.grace_days }} day{{ rule.grace_days|pluralize }} grace · {% if rule.is_active %}Enabled{% else %}Disabled{% endif %}</span>
+                    </div>
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance-late-fine-edit' rule.pk %}" aria-label="Edit {{ rule.academic_year.name }} late fine rule">Edit</a>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        <section class="approval-panel" aria-labelledby="fine-preview-heading">
+            <h2 id="fine-preview-heading" class="h5 mb-1">Posting preview</h2>
+            <p class="text-muted mb-3">{{ selected_rule.academic_year.name }}</p>
+            {% if not selected_rule.is_active %}<p class="fee-overview__empty">Enable this rule to post charges.</p>
+            {% elif candidates %}
+            <ul class="list-group list-group-flush mb-3">
+                {% for invoice in candidates %}
+                <li class="list-group-item d-flex flex-wrap justify-content-between gap-2 px-0">
+                    <span>{{ invoice.student.full_name }} <small class="text-muted">{{ invoice.invoice_number }}</small></span><span>Due {{ invoice.due_date|date:'d M Y' }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% if eligible_count > 8 %}<p class="text-muted small">Showing 8 of {{ eligible_count }} eligible invoices.</p>{% endif %}
+            <div class="approval-amount mb-3"><span>{{ eligible_count }} eligible invoice{{ eligible_count|pluralize }}</span><strong>₹{{ preview_total|floatformat:'2g' }}</strong></div>
+            <form method="post" action="{% url 'finance-late-fine-post' selected_rule.pk %}">
+                {% csrf_token %}<button class="btn btn-primary" type="submit">Post late fines</button>
+            </form>
+            {% else %}<p class="fee-overview__empty">No outstanding invoices are eligible for this rule.</p>{% endif %}
+        </section>
+    </div>
+    {% else %}
+    <p class="fee-overview__empty">No late fine rules have been set up.</p>
+    {% endif %}
+</div>
+{% endblock %}

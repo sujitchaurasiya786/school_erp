@@ -3,7 +3,7 @@ from decimal import Decimal
 from django import forms
 
 from apps.academics.models import SchoolClass
-from apps.finance.models import FeeFrequency, FeeHead, FeeStructure, PaymentMode
+from apps.finance.models import FeeFrequency, FeeHead, FeeStructure, LateFineRule, PaymentMode
 from apps.school_config.models import AcademicYear
 
 
@@ -15,11 +15,15 @@ class FeeHeadForm(forms.ModelForm):
 
 
 class FeeStructureForm(forms.ModelForm):
-    amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.00'))
+    amount = forms.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal('0.00'), required=False,
+        label='Fixed amount', help_text='Leave blank when using the verified route stop fare.',
+    )
 
     class Meta:
         model = FeeStructure
-        fields = ('academic_year', 'class_name', 'fee_head', 'amount', 'frequency')
+        fields = ('academic_year', 'class_name', 'fee_head', 'frequency', 'uses_transport_fare', 'amount')
+        labels = {'uses_transport_fare': 'Use verified route stop fares'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -29,6 +33,27 @@ class FeeStructureForm(forms.ModelForm):
         self.fields['class_name'] = forms.ChoiceField(
             label='Class', choices=[('', 'Select a class'), *((name, name) for name in names)],
         )
+
+    def clean_amount(self):
+        amount = self.cleaned_data['amount']
+        if self.cleaned_data.get('uses_transport_fare'):
+            return Decimal('0.00')
+        if amount is None:
+            raise forms.ValidationError('Enter a fixed amount or use verified route stop fares.')
+        return amount
+
+
+class LateFineRuleForm(forms.ModelForm):
+    class Meta:
+        model = LateFineRule
+        fields = ('academic_year', 'amount', 'grace_days', 'is_active')
+        labels = {'amount': 'Flat charge (₹)', 'grace_days': 'Grace period (days)', 'is_active': 'Enable this rule'}
+        help_texts = {'grace_days': 'Post once per outstanding invoice after this many days beyond the due date.'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.fields['academic_year'].disabled = True
 
 
 class FeeStructureFilterForm(forms.Form):

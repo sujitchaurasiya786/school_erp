@@ -116,6 +116,7 @@ class Command(BaseCommand):
                     or codename in [
                         "hrms.staff.view", "hrms.staff.manage", "hrms.leave.approve",
                         "helpdesk.ticket.view", "helpdesk.ticket.manage", "helpdesk.grievance.view",
+                        "finance.concession.approve", "finance.refund.approve",
                         "identity.users.view", "rbac.role.view"
                     ]
                 ),
@@ -143,10 +144,10 @@ class Command(BaseCommand):
                 "name": "Accountant",
                 "description": (
                     "Finance and accounts officer. Manages fee structures, student invoices, offline payments, "
-                    "concessions, refunds, financial reports, and payroll runs."
+                    "concession and refund requests, financial reports, and payroll runs."
                 ),
                 "perm_filter": lambda codename, p: (
-                    p.module == "finance"
+                    (p.module == "finance" and codename not in {"finance.concession.approve", "finance.refund.approve"})
                     or codename in [
                         "hrms.payroll.view",
                         "hrms.payroll.run",

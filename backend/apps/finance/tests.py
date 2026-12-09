@@ -570,9 +570,21 @@ class FinanceTests(TestCase):
         concession_url = reverse('finance-invoice-concession', args=[self.invoice.pk])
         self.assertContains(self.client.get(fine_url), 'Set Fine')
         self.assertRedirects(self.client.post(fine_url, {'amount': '50', 'reason': 'Late payment'}), invoice_url)
-        self.assertRedirects(
-            self.client.post(concession_url, {'amount': '100', 'reason': 'Sibling concession'}), invoice_url,
-        )
+        request_form = self.client.get(concession_url).context['form']
+        request_data = {'amount': '100', 'reason': 'Sibling concession', 'category': 'SIBLING',
+                        'submission_id': request_form.initial['submission_id']}
+        review_url = self.client.post(concession_url, request_data).url
+        self.assertEqual(self.client.post(concession_url, request_data).url, review_url)
+        self.assertEqual(self.client.post(review_url, {'decision': 'approve'}).status_code, 403)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.concession_amount, Decimal('0.00'))
+
+        reviewer = User.objects.create_user(username='reviewer', email='reviewer@example.com')
+        self.grant(reviewer, 'finance.concession.approve', action='approve')
+        self.client.force_login(reviewer)
+        self.assertRedirects(self.client.post(review_url, {'decision': 'approve'}), review_url)
+        self.assertContains(self.client.get(review_url), 'Approved')
+        self.client.force_login(self.admin)
         invoice_response = self.client.get(invoice_url)
         self.assertContains(invoice_response, 'Collect Payment')
         identifier = invoice_response.context['form'].initial['submission_id']
@@ -584,10 +596,9 @@ class FinanceTests(TestCase):
         self.assertContains(receipt, 'Print receipt')
         self.assertContains(receipt, payment.receipt_number)
         self.assertNotContains(self.client.get(dues_url), self.invoice.invoice_number)
-        self.assertContains(
-            self.client.post(concession_url, {'amount': '200', 'reason': 'Adjustment'}),
-            'cannot be less than the amount already paid',
-        )
+        request_data.update(amount='200', reason='Another concession',
+                            submission_id=self.client.get(concession_url).context['form'].initial['submission_id'])
+        self.assertContains(self.client.post(concession_url, request_data), 'exceeds the outstanding invoice balance')
         self.assertRedirects(self.client.post(receipt_url, {'reason': 'Duplicate receipt'}), receipt_url)
         self.assertContains(self.client.get(receipt_url), 'Reversed payment')
         self.assertContains(self.client.get(dues_url), self.invoice.invoice_number)
@@ -604,6 +615,51 @@ class FinanceTests(TestCase):
         self.assertEqual(self.client.post(invoice_url, {}).status_code, 403)
         self.assertEqual(self.client.get(reverse('finance-billing')).status_code, 403)
         self.assertEqual(self.client.post(reverse('finance-invoice-fine', args=[self.invoice.pk]), {}).status_code, 403)
+
+    def test_dashboard_refunds_require_an_independent_review(self):
+        payment = FinanceService.record_payment(self.invoice.pk, '100', 'UPI', 'UPI-IN', self.admin)
+        receipt_url = reverse('finance-receipt-detail', args=[payment.pk])
+        submit_url = reverse('finance-receipt-refund', args=[payment.pk])
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(receipt_url), 'Request refund')
+        form = self.client.get(submit_url).context['form']
+        review_url = self.client.post(submit_url, {
+            'amount': '25', 'reason': 'Duplicate charge', 'submission_id': form.initial['submission_id'],
+        }).url
+        self.assertContains(self.client.get(reverse('finance-refunds')), payment.receipt_number)
+        self.assertNotContains(self.client.get(receipt_url), 'Reverse payment')
+        self.assertEqual(self.client.post(review_url, {'decision': 'approve'}).status_code, 403)
+
+        reviewer = User.objects.create_user(username='refund-checker', email='refund-checker@example.com')
+        self.grant(reviewer, 'finance.refund.approve', action='approve')
+        self.client.force_login(reviewer)
+        self.assertContains(self.client.post(review_url, {'decision': 'approve'}), 'completed offline refund')
+        self.assertRedirects(self.client.post(review_url, {
+            'decision': 'approve', 'disbursement_reference': 'UPI-OUT',
+        }), review_url)
+        self.assertContains(self.client.get(review_url), 'UPI-OUT')
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.paid_amount, Decimal('75.00'))
+        self.assertEqual(payment.refund_entries.get().amount, Decimal('25.00'))
+
+    def test_dashboard_late_fine_posting_updates_only_once(self):
+        self.invoice.due_date = timezone.localdate() - timedelta(days=10)
+        self.invoice.save(update_fields=['due_date'])
+        self.client.force_login(self.admin)
+        create_url = reverse('finance-late-fine-create')
+        rule_url = reverse('finance-late-fines')
+        self.assertRedirects(self.client.post(create_url, {
+            'academic_year': self.year.pk, 'amount': '35', 'grace_days': '3', 'is_active': 'on',
+        }), rule_url)
+        preview = self.client.get(rule_url)
+        self.assertContains(preview, self.invoice.invoice_number)
+        rule = preview.context['selected_rule']
+        post_url = reverse('finance-late-fine-post', args=[rule.pk])
+        for _ in range(2):
+            self.assertRedirects(self.client.post(post_url), f'{rule_url}?rule={rule.pk}')
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.fine_amount, Decimal('35.00'))
+        self.assertEqual(self.invoice.late_fine_posting.rule_id, rule.pk)
 
     def test_fee_overview_totals_by_enrollment_class_and_links_to_defaulters(self):
         self.client.force_login(self.admin)
@@ -651,7 +707,7 @@ class FinanceTests(TestCase):
         defaulters = self.client.get(url)
         self.assertEqual([invoice.pk for invoice in defaulters.context['page']], [self.invoice.pk])
         self.assertContains(defaulters, '<option value="Class 7 &amp; A" selected>Class 7 &amp; A</option>', html=True)
-        self.assertContains(self.client.get(reverse('finance-concessions')), self.invoice.invoice_number)
+        self.assertContains(self.client.get(reverse('finance-applied-concessions')), self.invoice.invoice_number)
         self.assertContains(self.client.get(reverse('finance-fines')), self.invoice.invoice_number)
         self.assertContains(self.client.get(reverse('finance-reports')), 'Fee Reports')
 

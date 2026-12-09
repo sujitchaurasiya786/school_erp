@@ -1,0 +1,12 @@
+{% extends 'dashboard/base.html' %}
+{% load static %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{% static 'css/document-templates.css' %}">
+{% endblock %}
+
+{% block admin %}
+<div class="doc-workspace">
+    {% block document_workspace %}{% endblock %}
+</div>
+{% endblock %}

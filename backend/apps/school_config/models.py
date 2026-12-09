@@ -210,3 +210,27 @@ class IDSequence(TimeStampedModel):
 
     def __str__(self):
         return f"{self.prefix} → {self.last_value}"
+
+
+class DocumentTemplate(models.Model):
+    class HeaderAlignment(models.TextChoices):
+        CENTER = 'center', _('Centered')
+        LEFT = 'left', _('Left aligned')
+
+    key = models.SlugField(max_length=50, unique=True)
+    title = models.CharField(max_length=150)
+    intro = models.TextField(max_length=3000, blank=True)
+    footer = models.TextField(max_length=1500, blank=True)
+    signatory = models.CharField(max_length=100, blank=True)
+    field_labels = models.JSONField(default=dict, blank=True)
+    show_logo = models.BooleanField(default=True)
+    header_alignment = models.CharField(
+        max_length=6, choices=HeaderAlignment.choices, default=HeaderAlignment.CENTER,
+    )
+
+    class Meta:
+        db_table = 'config_document_templates'
+        ordering = ['key']
+
+    def __str__(self):
+        return self.title

@@ -1,0 +1,66 @@
+{% extends 'dashboard/documents/layout.html' %}
+
+{% block title %}Document Templates | School ERP{% endblock %}
+
+{% block document_workspace %}
+<header class="doc-hero">
+    <div class="doc-hero__heading">
+        <span class="doc-hero__icon" aria-hidden="true"><i class="ti ti-files"></i></span>
+        <div>
+            <h1>Document Templates</h1>
+            <p>Manage the school letterhead, document wording, and print layouts.</p>
+        </div>
+    </div>
+    {% if can_edit %}
+    <a href="{% url 'document-template-header' %}" class="doc-action doc-action--light">
+        <i class="ti ti-building-bank" aria-hidden="true"></i> Edit school header
+    </a>
+    {% endif %}
+</header>
+
+<section class="doc-letterhead" aria-labelledby="doc-letterhead-heading">
+    <span class="doc-letterhead__logo">
+        {% if profile.logo %}<img src="{{ profile.logo.url }}" alt="">
+        {% else %}<i class="ti ti-building-bank" aria-hidden="true"></i>{% endif %}
+    </span>
+    <div>
+        <h2 id="doc-letterhead-heading">Shared school header</h2>
+        <p>{% if profile.school_name %}<strong>{{ profile.school_name }}</strong> · {% endif %}School details and the logo are shared across templates.</p>
+    </div>
+</section>
+
+{% regroup templates by category as categories %}
+{% for category in categories %}
+<section class="doc-category" aria-labelledby="doc-category-{{ category.grouper|slugify }}">
+    <h2 id="doc-category-{{ category.grouper|slugify }}">{{ category.grouper }}</h2>
+    <div class="doc-tile-grid">
+        {% for item in category.list %}
+        <article class="doc-tile" aria-labelledby="doc-tile-{{ item.key }}">
+            <div class="doc-tile__meta">
+                <span class="doc-tile__icon" aria-hidden="true"><i class="ti ti-file-text"></i></span>
+                {% if item.live %}<span class="doc-status doc-status--live">Connected to ERP</span>
+                {% else %}<span class="doc-status">Sample preview</span>{% endif %}
+            </div>
+            <div>
+                <h3 id="doc-tile-{{ item.key }}">{{ item.label }}</h3>
+                <p>{{ item.description }}</p>
+            </div>
+            <div class="doc-tile__actions">
+                <a class="btn btn-outline-secondary" href="{% url 'document-template-preview' item.key %}" aria-label="Preview {{ item.label }}">
+                    <i class="ti ti-eye me-1" aria-hidden="true"></i> Preview
+                </a>
+                {% if can_edit %}
+                <a class="btn btn-primary" href="{% url 'document-template-edit' item.key %}" aria-label="Edit {{ item.label }}">
+                    <i class="ti ti-pencil me-1" aria-hidden="true"></i> Edit
+                </a>
+                {% endif %}
+                {% if item.customized %}<span class="doc-customized">Customized</span>{% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+{% empty %}
+<p class="doc-panel mb-0">No document templates are available.</p>
+{% endfor %}
+{% endblock %}

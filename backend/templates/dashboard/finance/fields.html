@@ -4,7 +4,7 @@
 </div>
 {% endif %}
 {% for field in form.hidden_fields %}
-    {{ field }}
+    {% if field.name != skip_hidden_name %}{{ field }}{% endif %}
     {% for error in field.errors %}<p class="text-danger" role="alert">{{ field.label }}: {{ error }}</p>{% endfor %}
 {% endfor %}
 {% for field in form.visible_fields %}

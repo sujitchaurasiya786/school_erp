@@ -16,7 +16,10 @@ class FeeStructureSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FeeStructure
-        fields = ['id', 'academic_year', 'class_name', 'fee_head', 'fee_head_name', 'amount', 'frequency']
+        fields = [
+            'id', 'academic_year', 'class_name', 'fee_head', 'fee_head_name', 'amount',
+            'frequency', 'uses_transport_fare',
+        ]
         extra_kwargs = {
             'amount': {'min_value': Decimal('0.00')},
             'class_name': {'trim_whitespace': False},

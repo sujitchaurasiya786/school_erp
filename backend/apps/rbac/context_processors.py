@@ -21,12 +21,19 @@ def rbac_context(request):
             'has_rbac_access': False,
         }
 
-    permissions = RBACService.get_user_permissions(request.user)
+    user = request.user
+    permissions = RBACService.get_user_permissions(user)
 
     return {
         'user_permissions': permissions,
+        'can_manage_transport_billing': user.is_superuser or (
+            'transport.routes.manage' in permissions and RBACService.has_global_role_permission(user, 'transport.routes.manage')
+        ),
+        'can_manage_late_fines': user.is_superuser or (
+            'finance.late_fine.manage' in permissions and RBACService.has_global_role_permission(user, 'finance.late_fine.manage')
+        ),
         'has_rbac_access': bool(
-            request.user.is_superuser
+            user.is_superuser
             or permissions.intersection({
                 'identity.users.view',
                 'rbac.role.view',

@@ -31,7 +31,11 @@
                 <dl class="mb-0">
                     {% if billing_student %}<dt>Student</dt><dd>{{ billing_student.full_name }} · {{ billing_student.admission_number }}</dd>{% endif %}
                     <dt>Period starts</dt><dd>{{ period|date:"M Y" }}</dd>
+                    {% if transport and not billing_student %}
+                    <dt>Transport fee</dt><dd>Based on each student's verified route fare</dd>
+                    {% else %}
                     <dt>Fee per student</dt><dd>₹{{ fee|floatformat:"2g" }}</dd>
+                    {% endif %}
                     <dt>New invoices</dt><dd>{{ new_count }}</dd>
                     <dt>Already billed</dt><dd>{{ existing_count }}</dd>
                     <dt>Total to bill</dt><dd class="mb-0">₹{{ subtotal|floatformat:"2g" }}</dd>

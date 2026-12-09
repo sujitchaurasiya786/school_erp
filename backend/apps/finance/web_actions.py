@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -13,9 +14,10 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.audit.models import AuditAction
 from apps.finance.access import finance_scopes, has_global_scope
-from apps.finance.billing import billable_enrollments, billing_candidates, billing_snapshot, generate_invoices
+from apps.finance.adjustments import refundable_amount
+from apps.finance.billing import billable_enrollments, billing_candidates, billing_preview, generate_invoices
 from apps.finance.forms import AdjustmentForm, BillingForm, PaymentForm, ReversalForm
-from apps.finance.models import InvoiceStatus, StudentInvoice
+from apps.finance.models import AdjustmentStatus, InvoiceStatus, StudentInvoice
 from apps.finance.services import FinanceService, audit_configuration
 from apps.finance.web_views import (
     INVOICE_MANAGE, INVOICE_VIEW, RECEIPT_VIEW, require_finance_scopes, scoped_invoices, scoped_receipts,
@@ -26,10 +28,7 @@ from common.exceptions import SchoolERPException
 
 
 BILLING_PREVIEW_SALT = 'finance.billing-preview'
-INVOICE_ADJUSTMENTS = {
-    'concession': ('finance.concession.approve', 'concession_amount', 'Approve Concession'),
-    'fine': ('finance.invoice.manage', 'fine_amount', 'Set Fine'),
-}
+INVOICE_ADJUSTMENTS = {'fine': ('finance.invoice.manage', 'fine_amount', 'Set Fine')}
 
 
 def require_global_management(request, permission):
@@ -40,8 +39,8 @@ def require_global_management(request, permission):
 @never_cache
 @login_required(login_url='login')
 @require_http_methods(['GET', 'POST'])
-def edit_setup(request, form_class, heading, back_url, pk=None):
-    require_global_management(request, 'finance.fee_structure.manage')
+def edit_setup(request, form_class, heading, back_url, pk=None, permission='finance.fee_structure.manage'):
+    require_global_management(request, permission)
     model = form_class._meta.model
     is_post = request.method == 'POST'
     with transaction.atomic():
@@ -84,14 +83,19 @@ def billing(request):
                 return redirect(back_url)
             structure, due_date = details['structure'], details['due_date']
             period, numbers = billing_candidates(structure, details['billing_date'], details['admission_number'])
-            existing = StudentInvoice.objects.filter(invoice_number__in=numbers.values()).count()
+            existing = set(StudentInvoice.objects.filter(invoice_number__in=numbers.values()).values_list('invoice_number', flat=True))
+            amounts, snapshot = billing_preview(structure, period, due_date, numbers)
+            transport = structure.uses_transport_fare
             context.update(
-                period=period, new_count=len(numbers) - existing, existing_count=existing,
-                fee=structure.amount, subtotal=structure.amount * (len(numbers) - existing),
-                preview=signing.dumps(billing_snapshot(structure, period, due_date, numbers), salt=BILLING_PREVIEW_SALT),
+                period=period, new_count=len(numbers) - len(existing), existing_count=len(existing),
+                transport=transport, fee=structure.amount if not transport else None,
+                subtotal=sum(amounts[student_id] for student_id, number in numbers.items() if number not in existing),
+                preview=signing.dumps(snapshot, salt=BILLING_PREVIEW_SALT),
             )
             if details['admission_number']:
-                context['billing_student'] = Student.objects.filter(pk=next(iter(numbers))).first()
+                student_id = next(iter(numbers))
+                context['billing_student'] = Student.objects.filter(pk=student_id).first()
+                context['fee'] = amounts[student_id]
         except signing.BadSignature:
             form.add_error(None, 'Preview the invoices again before generating them.')
         except SchoolERPException as exc:
@@ -123,7 +127,9 @@ def billing_students(request):
 def invoice_detail(request, pk):
     user = request.user
     view_scopes = require_finance_scopes(request, INVOICE_VIEW)
-    invoice = get_object_or_404(scoped_invoices(user, view_scopes).select_related('student', 'academic_year'), pk=pk)
+    invoice = get_object_or_404(scoped_invoices(user, view_scopes).select_related(
+        'student', 'academic_year', 'transport_billing', 'late_fine_posting',
+    ), pk=pk)
     receipt_scopes = finance_scopes(user, RECEIPT_VIEW)
     payments = scoped_receipts(user, receipt_scopes).filter(invoice=invoice).order_by('-created_at', '-pk')
     record_scopes = finance_scopes(user, 'finance.payment.record')
@@ -151,6 +157,10 @@ def invoice_detail(request, pk):
             return redirect('finance-invoice-detail', pk=invoice.pk)
     return render(request, 'dashboard/finance/invoice_detail.html', {
         'invoice': invoice, 'form': form, 'payments': payments, 'can_view_payments': bool(receipt_scopes),
+        'can_request_concession': (
+            invoice.status != InvoiceStatus.CANCELLED and invoice.balance_due > 0
+            and scoped_invoices(user, finance_scopes(user, 'finance.concession.request')).filter(pk=pk).exists()
+        ),
         'adjustments': [
             (kind, title) for kind, (permission, _, title) in INVOICE_ADJUSTMENTS.items()
             if invoice.status != InvoiceStatus.CANCELLED and has_global_scope(finance_scopes(user, permission))
@@ -190,10 +200,13 @@ def receipt_detail(request, pk):
     payment = get_object_or_404(scoped_receipts(user, require_finance_scopes(request, RECEIPT_VIEW)), pk=pk)
     reverse_scopes = finance_scopes(user, 'finance.payment.reverse')
     can_reverse = reverse_scopes and scoped_receipts(user, reverse_scopes).filter(pk=pk).exists()
+    has_refund = payment.refund_requests.filter(status__in=[AdjustmentStatus.PENDING, AdjustmentStatus.APPROVED]).exists()
     is_post = request.method == 'POST'
     if is_post and not can_reverse:
         raise PermissionDenied
-    form = ReversalForm(request.POST if is_post else None) if can_reverse and (is_post or not payment.is_reversed) else None
+    form = ReversalForm(request.POST if is_post else None) if can_reverse and (
+        is_post or (not payment.is_reversed and not has_refund)
+    ) else None
     if is_post and form.is_valid():
         try:
             FinanceService.reverse_payment(payment.pk, form.cleaned_data['reason'], user)
@@ -203,7 +216,12 @@ def receipt_detail(request, pk):
             messages.success(request, 'Payment reversed and invoice balance updated.')
             return redirect('finance-receipt-detail', pk=pk)
     profile = SchoolProfile.objects.first()
+    available_to_refund = refundable_amount(payment)
     return render(request, 'dashboard/finance/receipt_detail.html', {
         'payment': payment, 'form': form, 'school_name': profile.school_name if profile else '',
         'can_view_invoice': scoped_invoices(user, finance_scopes(user, INVOICE_VIEW)).filter(pk=payment.invoice_id).exists(),
+        'can_request_refund': available_to_refund > 0 and scoped_receipts(
+            user, finance_scopes(user, 'finance.refund.request'),
+        ).filter(pk=pk).exists(),
+        'refunded_amount': payment.refund_entries.aggregate(total=Sum('amount'))['total'],
     })

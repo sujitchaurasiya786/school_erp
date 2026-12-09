@@ -62,6 +62,10 @@ class RouteStop(TimeStampedModel):
 class StudentTransportAllocation(TimeStampedModel):
     student = models.OneToOneField('students.Student', on_delete=models.CASCADE, related_name='transport_allocation')
     route_stop = models.ForeignKey(RouteStop, on_delete=models.PROTECT, related_name='allocated_students')
+    academic_year = models.ForeignKey(
+        'school_config.AcademicYear', on_delete=models.PROTECT, null=True, blank=True,
+        help_text=_('Verified enrollment year for which transport fees may be billed.'),
+    )
 
     class Meta:
         db_table = 'transport_student_allocations'

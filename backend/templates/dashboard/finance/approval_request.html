@@ -1,0 +1,33 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Request {{ kind_label|lower }} | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview approval-workspace">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti {% if payment %}ti-arrow-back-up{% else %}ti-discount-2{% endif %}"></i></span>
+            <div><h1>Request {{ kind_label|lower }}</h1><p>{{ invoice.student.full_name }} · {{ invoice.invoice_number }}</p></div>
+        </div>
+        <a class="fee-overview__action" href="{% url back_route back_pk %}"><i class="ti ti-arrow-left" aria-hidden="true"></i> {% if payment %}Receipt{% else %}Invoice{% endif %}</a>
+    </header>
+    <div class="approval-columns">
+        <form method="post" class="finance-form approval-panel" aria-labelledby="request-heading">
+            <h2 id="request-heading" class="h5 mb-3">Request details</h2>
+            {% csrf_token %}
+            {% include 'dashboard/finance/fields.html' %}
+            {% if available > 0 %}<button class="btn btn-primary" type="submit">Submit for review</button>
+            {% else %}<p class="fee-overview__empty" role="status">No amount is available to request.</p>{% endif %}
+        </form>
+        <aside class="approval-panel" aria-labelledby="source-heading">
+            <h2 id="source-heading" class="h5 mb-3">{% if payment %}Original payment{% else %}Invoice summary{% endif %}</h2>
+            <dl class="approval-facts">
+                <dt>Student</dt><dd>{{ invoice.student.full_name }}</dd>
+                <dt>Invoice</dt><dd>{{ invoice.invoice_number }}</dd>
+                {% if payment %}<dt>Receipt</dt><dd>{{ payment.receipt_number }}</dd><dt>Payment method</dt><dd>{{ payment.get_payment_mode_display }}</dd>{% endif %}
+            </dl>
+            <div class="approval-amount"><span>{% if payment %}Available to refund{% else %}Outstanding balance{% endif %}</span><strong>₹{{ available|floatformat:'2g' }}</strong></div>
+        </aside>
+    </div>
+</div>
+{% endblock %}

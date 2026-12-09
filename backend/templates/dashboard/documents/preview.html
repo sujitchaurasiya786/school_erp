@@ -1,0 +1,28 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Preview {{ definition.label }} | School ERP</title>
+    <link rel="stylesheet" href="{% static 'css/document-paper.css' %}">
+    <link rel="stylesheet" href="{% static 'css/document-templates.css' %}">
+</head>
+<body class="doc-preview-page">
+    <nav class="doc-preview-toolbar" aria-label="Document preview actions">
+        <a href="{% url 'document-templates' %}" class="doc-preview-link">Document Templates</a>
+        <div class="doc-preview-toolbar__actions">
+            {% if can_edit %}<a href="{% url 'document-template-edit' key %}" class="doc-preview-link">Edit template</a>{% endif %}
+            <button type="button" onclick="window.print()" class="doc-preview-button">Print sample</button>
+        </div>
+    </nav>
+    <main class="doc-preview-main">
+        <p class="doc-preview-description">{% if unsaved_preview %}Preview of unsaved changes{% else %}Template preview{% endif %} · Sample data</p>
+        <article class="document-paper doc-preview-sheet" aria-label="{{ definition.label }} sample">
+            <p class="doc-preview-sample">Sample document</p>
+            {% include 'dashboard/documents/print_header.html' %}
+            {% include 'dashboard/documents/print_content.html' %}
+        </article>
+    </main>
+</body>
+</html>

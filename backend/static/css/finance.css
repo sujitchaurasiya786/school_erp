@@ -347,6 +347,172 @@
     }
 }
 
+.approval-workspace {
+    gap: clamp(1rem, 2.5cqi, 1.75rem);
+}
+
+.approval-status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: var(--fee-spacing);
+}
+
+.approval-status-card, .approval-panel {
+    min-inline-size: 0;
+    border: 1px solid var(--fee-border);
+    border-radius: 1rem;
+    background: var(--fee-surface);
+    box-shadow: 0 2px 5px rgb(25 45 66 / 5%);
+    padding: clamp(1rem, 2.5cqi, 1.5rem);
+}
+
+.approval-status-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .75rem;
+    color: var(--fee-ink);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.approval-status-card strong {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.approval-status-card:hover, .approval-status-card.is-selected {
+    color: #195044;
+    background: #edf8f3;
+    border-color: #83bba7;
+}
+
+.approval-status-card:focus-visible {
+    outline: 2px solid #286a58;
+    outline-offset: 3px;
+}
+
+.approval-list-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+}
+
+.approval-filters {
+    display: grid;
+    grid-template-columns: minmax(10rem, 16rem) minmax(8rem, 10rem) auto;
+    align-items: center;
+    gap: .5rem;
+    max-width: 100%;
+}
+
+.approval-source { overflow-wrap: anywhere; }
+
+.approval-status {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    width: max-content;
+    max-width: 100%;
+    padding: .25rem .65rem;
+    border-radius: 2rem;
+    background: #eff4f8;
+    color: #32495b;
+    font-size: .8rem;
+    font-weight: 700;
+}
+
+.approval-status::before {
+    content: '';
+    width: .4rem;
+    height: .4rem;
+    flex: none;
+    background: currentColor;
+    border-radius: 50%;
+}
+
+.approval-status--pending { background: #fbefda; color: #784a0c; }
+.approval-status--approved { background: #dff4ec; color: #205c47; }
+.approval-status--rejected { background: #fae8ed; color: #813349; }
+
+.approval-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fee-spacing);
+}
+
+.approval-workspace .approval-panel {
+    max-width: none;
+}
+
+.approval-facts {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 1.6fr);
+    gap: .65rem 1rem;
+}
+
+.approval-facts dt { color: var(--fee-muted); }
+.approval-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.approval-amount {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .5rem;
+    padding: .85rem 1rem;
+    border-radius: .75rem;
+    background: #e6f4ef;
+    color: #1e5347;
+    font-weight: 650;
+}
+
+.approval-amount strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+.finance-form input[type="checkbox"] { display: block; width: 1.25rem; height: 1.25rem; padding: 0; }
+
+@container fee-overview (width >= 52rem) {
+    .approval-columns { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+
+@container fee-overview (width < 42rem) {
+    .approval-filters { grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
+    .approval-filters input { grid-column: 1 / -1; }
+
+    .approval-table, .approval-table tbody { display: block; min-inline-size: 0; }
+    .approval-table thead {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .approval-table tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: 'student value' 'source source' 'date state';
+        align-items: center;
+        gap: .35rem .75rem;
+        padding: .8rem;
+    }
+
+    .approval-table tbody tr + tr { border-top: 1px solid var(--fee-border); }
+    .approval-table tbody tr > * { padding: 0; border: 0; }
+    .approval-table th:first-child { position: static; box-shadow: none; min-inline-size: 0; }
+    .approval-student { grid-area: student; }
+    .approval-source { grid-area: source; color: var(--fee-muted); font-size: .8rem; }
+    .approval-date { grid-area: date; color: var(--fee-muted); }
+    .approval-state { grid-area: state; justify-self: end; }
+    .approval-value { grid-area: value; font-weight: 700; }
+}
+
+@container fee-overview (width >= 20rem) and (width < 36rem) {
+    .finance-report-fields > div { width: 50%; min-width: 0; }
+}
+
 @media print {
     .pc-sidebar, .pc-header, .pc-footer, .swal2-container, .loader-bg {
         display: none !important;

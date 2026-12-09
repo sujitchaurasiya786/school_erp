@@ -410,6 +410,7 @@ class AcademicYearConcurrencyTests(TransactionTestCase):
             is_active=True,
         )
 
+    @skipUnlessDBFeature('has_select_for_update')
     def test_concurrent_activation_when_no_current_year_exists(self):
         """
         Two concurrent threads race to activate different AcademicYears when

@@ -1,0 +1,50 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}{{ adjustment.get_kind_display }} request | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview approval-workspace">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti ti-file-check"></i></span>
+            <div><h1>{{ adjustment.get_kind_display }} request</h1><p>{{ adjustment.invoice.student.full_name }} · {{ adjustment.invoice.invoice_number }}</p></div>
+        </div>
+        <a class="fee-overview__action" href="{% url queue_route %}"><i class="ti ti-arrow-left" aria-hidden="true"></i> Requests</a>
+    </header>
+    <div class="approval-columns">
+        <section class="approval-panel" aria-labelledby="request-heading">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <h2 id="request-heading" class="h5 mb-0">Request details</h2>
+                {% include 'dashboard/finance/approval_status.html' with item=adjustment only %}
+            </div>
+            <dl class="approval-facts">
+                <dt>Invoice</dt><dd>{% if can_view_invoice %}<a href="{% url 'finance-invoice-detail' adjustment.invoice_id %}">{{ adjustment.invoice.invoice_number }}</a>{% else %}{{ adjustment.invoice.invoice_number }}{% endif %}</dd>
+                {% if adjustment.payment_id %}<dt>Original receipt</dt><dd>{% if can_view_receipt %}<a href="{% url 'finance-receipt-detail' adjustment.payment_id %}">{{ adjustment.payment.receipt_number }}</a>{% else %}{{ adjustment.payment.receipt_number }}{% endif %}</dd>{% endif %}
+                {% if adjustment.category %}<dt>Category</dt><dd>{{ adjustment.get_category_display }}</dd>{% endif %}
+                <dt>Requested by</dt><dd>{{ adjustment.requested_by.full_name }}</dd>
+                <dt>Submitted</dt><dd>{{ adjustment.created_at|date:'d M Y, H:i' }}</dd>
+                <dt>Reason</dt><dd>{{ adjustment.reason|linebreaksbr }}</dd>
+                {% if adjustment.reviewed_at %}
+                <dt>Reviewed by</dt><dd>{{ adjustment.reviewed_by.full_name }}</dd>
+                <dt>Decision date</dt><dd>{{ adjustment.reviewed_at|date:'d M Y, H:i' }}</dd>
+                {% if adjustment.decision_note %}<dt>Review note</dt><dd>{{ adjustment.decision_note|linebreaksbr }}</dd>{% endif %}
+                {% if adjustment.disbursement_reference %}<dt>Refund reference</dt><dd>{{ adjustment.disbursement_reference }}</dd>{% endif %}
+                {% endif %}
+            </dl>
+            <div class="approval-amount"><span>Requested amount</span><strong>₹{{ adjustment.amount|floatformat:'2g' }}</strong></div>
+        </section>
+        {% if form %}
+        <form method="post" class="finance-form approval-panel align-self-start" aria-labelledby="review-heading">
+            <h2 id="review-heading" class="h5 mb-2">Record decision</h2>
+            {% if adjustment.payment_id %}<p class="text-muted">Approve after the offline refund has been paid. Approval posts the amount against the original receipt.</p>{% endif %}
+            {% csrf_token %}
+            {% include 'dashboard/finance/fields.html' with skip_hidden_name='decision' %}
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-primary" type="submit" name="decision" value="approve"><i class="ti ti-check me-1" aria-hidden="true"></i>Approve and post</button>
+                <button class="btn btn-outline-danger" type="submit" name="decision" value="reject">Reject request</button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

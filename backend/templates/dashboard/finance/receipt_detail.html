@@ -7,9 +7,12 @@
     <a href="{% url 'finance-receipts' %}" class="d-inline-flex align-items-center gap-1">
         <i class="ti ti-arrow-left" aria-hidden="true"></i> Payment Receipts
     </a>
-    <button type="button" class="btn btn-primary" onclick="window.print()">
-        <i class="ti ti-printer me-1" aria-hidden="true"></i> Print receipt
-    </button>
+    <div class="d-flex flex-wrap gap-2">
+        {% if can_request_refund %}<a class="btn btn-outline-primary" href="{% url 'finance-receipt-refund' payment.pk %}"><i class="ti ti-arrow-back-up me-1" aria-hidden="true"></i>Request refund</a>{% endif %}
+        <button type="button" class="btn btn-primary" onclick="window.print()">
+            <i class="ti ti-printer me-1" aria-hidden="true"></i> Print receipt
+        </button>
+    </div>
 </div>
 <div class="row g-3">
     <div class="col-lg-7">
@@ -37,6 +40,7 @@
                     <dt class="col-4">Payment date</dt><dd class="col-8">{{ payment.created_at|date:"d M Y, H:i" }}</dd>
                     <dt class="col-4">Payment mode</dt><dd class="col-8">{{ payment.get_payment_mode_display }}</dd>
                     {% if payment.reference_number %}<dt class="col-4">Reference</dt><dd class="col-8 text-break">{{ payment.reference_number }}</dd>{% endif %}
+                    {% if refunded_amount %}<dt class="col-4">Refunds posted</dt><dd class="col-8">₹{{ refunded_amount|floatformat:'2g' }}</dd>{% endif %}
                 </dl>
                 <div class="fee-summary d-flex align-items-center justify-content-between gap-2">
                     <span class="fw-semibold">Payment amount</span>

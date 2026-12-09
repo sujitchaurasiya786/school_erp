@@ -13,10 +13,22 @@ and security, audit, and access controls in §§4–6.
 | 4. Adjustments and refunds | Configure late fines, approve concessions, and request and approve refunds. Record each approved adjustment or reversal against the original transaction. |
 | 5. Dues and reconciliation | Add class, section, academic year, and date filters. Reconcile collections, dues, and defaulter reports with the ledger. Provide authorized CSV/Excel exports. |
 
-After deploying the first phase, run `python backend/manage.py sync_permissions`
-and assign the finance permissions to applicable roles. Fee setup and invoice
-management require school-wide assignments. Receipt viewing, payment collection,
-and reversal are separate permissions. Invoice edits cover title and due date.
+To enable the latest fees workflows, run `python backend/manage.py migrate` and
+`python backend/manage.py sync_permissions` in your target environment. Give
+finance staff the request permissions and authorized reviewers the approval
+permissions. Requests start from an invoice or receipt, and a different staff
+member reviews them in the Concessions or Refunds queue. Confirm offline payment
+before approving a refund and record the reference for non-cash receipts.
+
+Use **Fees > Late fine rules** to set an academic year's flat charge and grace
+period, preview eligible invoices, and post the batch. Use **Fees > Transport
+billing** to link a student with a verified enrollment year and an active route
+stop, then select route stop fares in the applicable fee structure. Transport
+allocation maintenance requires school-wide `transport.routes.manage`.
+
+Use **Fees > Reports** for current invoice balances and cash activity by posting
+date. Report downloads require `finance.report.export` in addition to the
+permissions for the data being exported.
 
 ## Codex subagents
 

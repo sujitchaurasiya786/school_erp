@@ -1,4 +1,8 @@
+from django.db import transaction
+from django.db.models.deletion import ProtectedError
+from django.shortcuts import get_object_or_404
 from rest_framework import viewsets
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from apps.transport.models import Vehicle, Driver, Route, RouteStop, StudentTransportAllocation
 from apps.transport.serializers import (
@@ -6,6 +10,8 @@ from apps.transport.serializers import (
     RouteStopSerializer, StudentTransportAllocationSerializer
 )
 from apps.rbac.permissions import HasDynamicPermission
+from apps.rbac.services import RBACService
+from common.exceptions import BusinessConflictError
 
 
 class VehicleViewSet(viewsets.ModelViewSet):
@@ -40,7 +46,31 @@ class RouteStopViewSet(viewsets.ModelViewSet):
 
 
 class StudentTransportAllocationViewSet(viewsets.ModelViewSet):
-    queryset = StudentTransportAllocation.objects.select_related('student', 'route_stop__route').all()
+    queryset = StudentTransportAllocation.objects.select_related('student', 'route_stop__route', 'academic_year')
     serializer_class = StudentTransportAllocationSerializer
     permission_classes = [IsAuthenticated, HasDynamicPermission]
     module_name = 'transport'
+    action_permission_map = dict.fromkeys(('create', 'update', 'partial_update', 'destroy'), 'transport.routes.manage')
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if self.action in self.action_permission_map and not (
+            request.user.is_superuser
+            or RBACService.has_global_role_permission(request.user, self.action_permission_map[self.action])
+        ):
+            raise PermissionDenied('Transport allocation changes require a school-wide assignment.')
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        serializer.instance = get_object_or_404(
+            StudentTransportAllocation.objects.select_for_update(), pk=serializer.instance.pk,
+        )
+        serializer.save()
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        allocation = get_object_or_404(StudentTransportAllocation.objects.select_for_update(), pk=instance.pk)
+        try:
+            allocation.delete()
+        except ProtectedError as exc:
+            raise BusinessConflictError('Deactivate this allocation to preserve its billed history.') from exc

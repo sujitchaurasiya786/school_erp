@@ -7,7 +7,7 @@ from django.core.validators import DecimalValidator
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from apps.finance.models import InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
+from apps.finance.models import AdjustmentStatus, InvoiceStatus, LateFinePosting, PaymentMode, PaymentTransaction, StudentInvoice
 from apps.audit.services import AuditService
 from apps.audit.models import AuditAction
 from common.exceptions import SchoolERPException
@@ -36,23 +36,24 @@ class FinanceService:
         if invoice.status == InvoiceStatus.CANCELLED:
             raise SchoolERPException('A cancelled invoice cannot be adjusted.')
         if kind == 'concession':
-            field, action = 'concession_amount', AuditAction.APPROVE
-        elif kind == 'fine':
-            field, action = 'fine_amount', AuditAction.UPDATE
-        else:
+            raise SchoolERPException('Concessions must go through the request and approval workflow.')
+        if kind != 'fine':
             raise ValueError('Unknown invoice adjustment')
-        previous = getattr(invoice, field)
-        setattr(invoice, field, amount)
+        policy_posting = LateFinePosting.objects.filter(invoice=invoice).first()
+        if policy_posting and amount < policy_posting.amount:
+            raise SchoolERPException('The fine cannot be reduced below the amount posted by the late-fine rule.')
+        previous = invoice.fine_amount
+        invoice.fine_amount = amount
         if invoice.balance_due < 0:
             raise SchoolERPException('The adjusted total cannot be less than the amount already paid.')
         if invoice.balance_due + invoice.paid_amount > Decimal('99999999.99'):
             raise SchoolERPException('The adjusted invoice total exceeds the supported amount.')
         if previous != amount:
-            cls.save_invoice_balance(invoice, field)
+            cls.save_invoice_balance(invoice, 'fine_amount')
             AuditService.log(
-                action=action, module='finance', entity_type='StudentInvoice',
+                action=AuditAction.UPDATE, module='finance', entity_type='StudentInvoice',
                 entity_id=invoice.pk, actor=user, reason=reason,
-                changes={field: {'before': str(previous), 'after': str(amount)}},
+                changes={'fine_amount': {'before': str(previous), 'after': str(amount)}},
             )
 
     @classmethod
@@ -131,6 +132,10 @@ class FinanceService:
         )
         if payment.is_reversed:
             raise SchoolERPException("Payment has already been reversed.")
+        if payment.refund_requests.select_for_update().filter(
+            status__in=[AdjustmentStatus.PENDING, AdjustmentStatus.APPROVED],
+        ).exists():
+            raise SchoolERPException('A payment with a pending or approved refund cannot be reversed.')
         if invoice.paid_amount < payment.amount_paid:
             raise SchoolERPException("The invoice balance must be reconciled before reversing this payment.")
 

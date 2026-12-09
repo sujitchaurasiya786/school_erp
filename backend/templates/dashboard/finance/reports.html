@@ -1,0 +1,146 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Fee Reports | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti ti-chart-bar"></i></span>
+            <div>
+                <h1>Fee Reports</h1>
+                <p>Balances, collections and reconciliation</p>
+            </div>
+        </div>
+        <div class="fee-overview__actions">
+            <a class="fee-overview__action" href="{% url 'finance-overview' %}">Fee overview</a>
+        </div>
+    </header>
+
+    <section class="fee-overview__section fee-overview__class-summary" aria-labelledby="report-filters">
+        <h2 id="report-filters">Report filters</h2>
+        <form method="get">
+            <div class="row g-3 finance-report-fields">
+                {% for field in filters %}
+                <div class="col-12 col-sm-6 col-xl-4">
+                    <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}<div class="text-danger small mt-1" id="{{ field.auto_id }}_error">{{ error }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+            <p class="text-muted small mt-3 mb-2">Dates filter cash activity by posting date and invoices by due date. Balances reflect the current account state.</p>
+            <button class="btn btn-primary" type="submit"><i class="ti ti-filter me-1" aria-hidden="true"></i> Apply filters</button>
+            <a class="btn btn-link" href="{% url 'finance-reports' %}">Clear filters</a>
+        </form>
+    </section>
+
+    {% if totals %}
+    <section class="fee-overview__section" aria-labelledby="report-balance-heading">
+        <h2 id="report-balance-heading">Current invoice balances</h2>
+        <dl class="fee-overview__metrics">
+            <div class="fee-overview__metric fee-overview__metric--invoices">
+                <dt>Net billed <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-file-invoice"></i></span></dt>
+                <dd>₹{{ totals.billed|floatformat:"2g" }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--collected">
+                <dt>Net paid <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-wallet"></i></span></dt>
+                <dd>₹{{ totals.paid|floatformat:"2g" }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--outstanding">
+                <dt>Outstanding <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-coin"></i></span></dt>
+                <dd>₹{{ totals.outstanding|floatformat:"2g" }}</dd>
+            </div>
+            <div class="fee-overview__metric fee-overview__metric--overdue">
+                <dt>Overdue · {{ totals.overdue_count }} invoice{{ totals.overdue_count|pluralize }} <span class="fee-overview__metric-icon" aria-hidden="true"><i class="ti ti-clock"></i></span></dt>
+                <dd>₹{{ totals.overdue|floatformat:"2g" }}</dd>
+            </div>
+        </dl>
+        <p class="text-muted small mt-3 mb-0">Original fees ₹{{ totals.invoiced|floatformat:"2g" }} · Concessions ₹{{ totals.concessions|floatformat:"2g" }} · Fines ₹{{ totals.fines|floatformat:"2g" }}</p>
+    </section>
+
+    {% if activity %}
+    <section class="fee-overview__section fee-overview__class-summary" aria-labelledby="report-cash-heading">
+        <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
+            <div>
+                <h2 id="report-cash-heading" class="mb-1">Cash activity</h2>
+                <p class="text-muted small mb-0">Receipts and adjustments are counted on their own posting dates.</p>
+            </div>
+            {% if can_export %}
+            <div class="d-flex flex-wrap gap-2" role="group" aria-label="Download cash activity">
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'finance-report-export' 'csv' %}?dataset=activity{{ download_query }}" aria-label="Download cash activity CSV">CSV</a>
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'finance-report-export' 'xlsx' %}?dataset=activity{{ download_query }}" aria-label="Download cash activity Excel">Excel</a>
+            </div>
+            {% endif %}
+        </div>
+        <dl class="row row-cols-2 row-cols-lg-4 g-2 mt-2 mb-3">
+            <div class="col"><div class="bg-light rounded p-3 h-100"><dt class="small text-muted">Collected</dt><dd class="h5 mt-1 mb-0 text-break">₹{{ activity.collected|floatformat:"2g" }}</dd></div></div>
+            <div class="col"><div class="bg-light rounded p-3 h-100"><dt class="small text-muted">Reversed</dt><dd class="h5 mt-1 mb-0 text-break">₹{{ activity.reversed|floatformat:"2g" }}</dd></div></div>
+            <div class="col"><div class="bg-light rounded p-3 h-100"><dt class="small text-muted">Refunded</dt><dd class="h5 mt-1 mb-0 text-break">₹{{ activity.refunded|floatformat:"2g" }}</dd></div></div>
+            <div class="col"><div class="rounded p-3 h-100 bg-light-success"><dt class="small text-dark">Net cash</dt><dd class="h5 mt-1 mb-0 text-break">₹{{ activity.net|floatformat:"2g" }}</dd></div></div>
+        </dl>
+        {% if activity.undated %}
+        <p class="alert alert-warning py-2 small" role="status">Older reversals total ₹{{ activity.undated|floatformat:"2g" }} without a recorded date. {% if has_posting_dates %}They are outside this posting-date range.{% else %}They are included in this total with a blank posting date in downloads.{% endif %}</p>
+        {% endif %}
+        <div class="border rounded p-3 d-flex align-items-start gap-3">
+            <i class="ti {% if reconciliation.mismatches %}ti-alert-triangle text-warning{% else %}ti-circle-check text-success{% endif %} fs-4" aria-hidden="true"></i>
+            <div>
+                <h3 class="h6 mb-1">{% if reconciliation.mismatches %}{{ reconciliation.mismatches }} invoice{{ reconciliation.mismatches|pluralize }} to reconcile{% else %}Invoice payments reconcile{% endif %}</h3>
+                <p class="text-muted small mb-0">Current invoice payments ₹{{ reconciliation.stored_paid|floatformat:"2g" }} · Net ledger payments ₹{{ reconciliation.ledger_paid|floatformat:"2g" }}{% if reconciliation.mismatches %} · Net difference ₹{{ reconciliation.difference|floatformat:"2g" }}{% endif %}</p>
+                <p class="text-muted small mb-0 mt-1">Compares lifetime postings for invoices in your receipt scope.</p>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="fee-overview__section fee-overview__class-summary" aria-labelledby="report-invoices-heading">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h2 id="report-invoices-heading" class="mb-0">Invoice detail</h2>
+            {% if can_export %}
+            <div class="d-flex flex-wrap gap-2" role="group" aria-label="Download invoice detail">
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'finance-report-export' 'csv' %}?dataset=invoices{{ download_query }}" aria-label="Download invoice detail CSV">CSV</a>
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'finance-report-export' 'xlsx' %}?dataset=invoices{{ download_query }}" aria-label="Download invoice detail Excel">Excel</a>
+            </div>
+            {% endif %}
+        </div>
+        {% if page %}
+        <div class="fee-overview__table-wrap" role="region" tabindex="0" aria-labelledby="report-invoices-heading">
+            <table class="fee-overview__table">
+                <thead>
+                    <tr>
+                        <th scope="col">Invoice</th><th scope="col">Student</th><th scope="col">Class / section</th>
+                        <th scope="col">Due date</th><th scope="col" class="fee-overview__number">Net billed</th>
+                        <th scope="col" class="fee-overview__number">Net paid</th><th scope="col" class="fee-overview__number">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for invoice in page %}
+                    <tr>
+                        <th scope="row"><a href="{% url 'finance-invoice-detail' invoice.pk %}">{{ invoice.invoice_number }}</a><small class="d-block text-muted fw-normal">{{ invoice.academic_year.name }}</small></th>
+                        <td>{{ invoice.student.full_name }}<small class="d-block text-muted">{{ invoice.student.admission_number }}</small></td>
+                        <td>{{ invoice.billing_class|default:'Unassigned' }}{% if invoice.billing_section %} / {{ invoice.billing_section }}{% endif %}</td>
+                        <td class="text-nowrap">{{ invoice.due_date|date:'d M Y' }}{% if invoice.balance > 0 and invoice.due_date < today %}<small class="d-block fee-overview__overdue">Overdue</small>{% endif %}</td>
+                        <td class="fee-overview__number">₹{{ invoice.net_billed|floatformat:"2g" }}</td>
+                        <td class="fee-overview__number">₹{{ invoice.paid_amount|floatformat:"2g" }}</td>
+                        <td class="fee-overview__number">₹{{ invoice.balance|floatformat:"2g" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page.has_other_pages %}
+        <nav aria-label="Invoice detail pages" class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3">
+            <p class="small text-muted mb-0">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }} invoices</p>
+            <div class="d-flex gap-2">
+                {% if page.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.previous_page_number %}" rel="prev">Previous</a>{% endif %}
+                {% if page.has_next %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.next_page_number %}" rel="next">Next</a>{% endif %}
+            </div>
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="fee-overview__empty">No invoices match the selected filters.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

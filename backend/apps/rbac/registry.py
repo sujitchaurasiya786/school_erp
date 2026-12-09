@@ -440,6 +440,13 @@ PERMISSION_REGISTRY = [
         "description": "Record an audited reversal of an incorrect offline payment.",
     },
     {
+        "codename": "finance.concession.request",
+        "module": "finance",
+        "action": "add",
+        "name": "Request Fee Concessions",
+        "description": "Submit categorized concession requests for invoices within your assigned scope.",
+    },
+    {
         "codename": "finance.concession.approve",
         "module": "finance",
         "action": "approve",
@@ -447,11 +454,25 @@ PERMISSION_REGISTRY = [
         "description": "Approve or reject fee concession requests.",
     },
     {
+        "codename": "finance.refund.request",
+        "module": "finance",
+        "action": "add",
+        "name": "Request Refunds",
+        "description": "Submit offline refund requests against receipts within your assigned scope.",
+    },
+    {
         "codename": "finance.refund.approve",
         "module": "finance",
         "action": "approve",
         "name": "Approve Refunds",
         "description": "Approve or reject fee refund requests.",
+    },
+    {
+        "codename": "finance.late_fine.manage",
+        "module": "finance",
+        "action": "change",
+        "name": "Manage Late Fine Rules",
+        "description": "Configure and post late fines for the school.",
     },
     {
         "codename": "finance.report.export",

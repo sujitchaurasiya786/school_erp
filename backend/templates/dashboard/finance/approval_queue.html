@@ -1,0 +1,83 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}{{ title }} | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview approval-workspace">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti {% if kind == 'REFUND' %}ti-arrow-back-up{% else %}ti-discount-2{% endif %}"></i></span>
+            <div>
+                <h1>{{ title }}</h1>
+                <p>{% if kind == 'REFUND' %}Review offline refunds against the original receipt.{% else %}Review fee concessions before they reduce an invoice balance.{% endif %}</p>
+            </div>
+        </div>
+        <div class="fee-overview__actions">
+        {% if can_view_applied %}<a class="fee-overview__action" href="{% url 'finance-applied-concessions' %}">Applied concessions</a>{% endif %}
+        {% if can_request %}
+        <a class="fee-overview__action fee-overview__action--primary" href="{% url source_route %}">
+            <i class="ti ti-search" aria-hidden="true"></i> {% if kind == 'REFUND' %}Find a receipt{% else %}Find an invoice{% endif %}
+        </a>
+        {% endif %}
+        </div>
+    </header>
+
+    <nav aria-label="Request status" class="approval-status-grid">
+        <a class="approval-status-card{% if selected_status == 'PENDING' %} is-selected{% endif %}" href="{% querystring status='PENDING' page=None %}"{% if selected_status == 'PENDING' %} aria-current="true"{% endif %}>
+            <span>Pending review</span><strong>{{ pending_count }}</strong>
+        </a>
+        <a class="approval-status-card{% if selected_status == 'APPROVED' %} is-selected{% endif %}" href="{% querystring status='APPROVED' page=None %}"{% if selected_status == 'APPROVED' %} aria-current="true"{% endif %}>
+            <span>Approved</span><strong>{{ approved_count }}</strong>
+        </a>
+        <a class="approval-status-card{% if selected_status == 'REJECTED' %} is-selected{% endif %}" href="{% querystring status='REJECTED' page=None %}"{% if selected_status == 'REJECTED' %} aria-current="true"{% endif %}>
+            <span>Rejected</span><strong>{{ rejected_count }}</strong>
+        </a>
+    </nav>
+
+    <section class="fee-overview__class-summary" aria-labelledby="request-list">
+        <div class="approval-list-heading mb-3">
+            <h2 id="request-list" class="h5 mb-0">Requests</h2>
+            <form method="get" class="approval-filters" role="search" aria-label="Find requests">
+                <label class="visually-hidden" for="approval-search">Search by student, invoice or receipt</label>
+                <input id="approval-search" class="form-control" name="q" value="{{ search }}" maxlength="100" placeholder="Student, invoice or receipt">
+                <label class="visually-hidden" for="approval-status">Status</label>
+                <select id="approval-status" class="form-select" name="status">
+                    <option value="">All statuses</option>
+                    {% for value, label in statuses %}<option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <button class="btn btn-outline-primary" type="submit">Filter</button>
+            </form>
+        </div>
+        {% if page.object_list %}
+        <div class="fee-overview__table-wrap" role="region" tabindex="0" aria-labelledby="request-list">
+            <table class="fee-overview__table approval-table" role="table">
+                <thead role="rowgroup"><tr role="row">
+                    <th scope="col" role="columnheader">Student</th><th scope="col" role="columnheader">{% if kind == 'REFUND' %}Receipt{% else %}Invoice{% endif %}</th>
+                    <th scope="col" role="columnheader">Requested</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader" class="fee-overview__number">Amount</th>
+                </tr></thead>
+                <tbody role="rowgroup">
+                    {% for item in page %}
+                    <tr role="row">
+                        <th scope="row" role="rowheader" class="approval-student"><a href="{% url 'finance-adjustment-detail' kind|lower item.pk %}">{{ item.invoice.student.full_name }}</a><small class="d-block text-muted">{{ item.invoice.student.admission_number }}</small></th>
+                        <td role="cell" class="approval-source">{% if item.payment_id %}{{ item.payment.receipt_number }}{% else %}{{ item.invoice.invoice_number }}<small class="d-block text-muted">{{ item.get_category_display }}</small>{% endif %}</td>
+                        <td role="cell" class="approval-date">{{ item.created_at|date:'d M Y' }}</td>
+                        <td role="cell" class="approval-state">{% include 'dashboard/finance/approval_status.html' with item=item only %}</td>
+                        <td role="cell" class="fee-overview__number approval-value">₹{{ item.amount|floatformat:'2g' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page.has_other_pages %}
+        <nav aria-label="Request pages" class="d-flex align-items-center gap-3 mt-3">
+            {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+            <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="fee-overview__empty">No requests match these filters.{% if search or selected_status %} <a href="{% url queue_route %}">Show all requests</a>{% endif %}</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

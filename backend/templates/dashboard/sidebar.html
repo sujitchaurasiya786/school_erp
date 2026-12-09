@@ -292,7 +292,7 @@
              5. Finance (SRS §3.5)
              Active Module: Finance
              =============================================================== -->
-        {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions or 'finance.payment.view' in user_permissions or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
+        {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions or 'finance.payment.view' in user_permissions or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' or 'finance.concession.approve' in user_permissions or 'finance.concession.request' in user_permissions or 'finance.refund.approve' in user_permissions or 'finance.refund.request' in user_permissions or can_manage_late_fines or can_manage_transport_billing %}
         {% nav_group_active '' '/dashboard/finance/' as finance_active %}
         <li class="pc-item pc-hasmenu fee-sidebar {{ finance_active }}" role="none">
           <a href="#!" class="pc-link" role="menuitem" aria-expanded="{% if finance_active %}true{% else %}false{% endif %}">
@@ -301,7 +301,9 @@
             <span class="pc-arrow"><i class="ti ti-chevron-right" aria-hidden="true"></i></span>
           </a>
           <ul class="pc-submenu" role="menu" aria-label="Fees">
+            {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions or 'finance.payment.view' in user_permissions or 'finance.fee_structure.view' in user_permissions %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-overview' label='Overview' request=request only %}
+            {% endif %}
             {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions %}
             {% if request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-invoices' active_names='finance-invoices,finance-invoice-detail,finance-billing' label='Collect fee' request=request only %}
@@ -314,9 +316,20 @@
             {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-fee-structures' active_names='finance-fee-structures,finance-fee-structure-create,finance-fee-structure-edit' label='Fee Structures' request=request only %}
             {% endif %}
+            {% if request.user.is_superuser or 'finance.concession.request' in user_permissions or 'finance.concession.approve' in user_permissions %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-concessions' active_names='finance-concessions,finance-invoice-concession,finance-applied-concessions' label='Concessions' request=request only %}
+            {% endif %}
+            {% if request.user.is_superuser or 'finance.refund.request' in user_permissions or 'finance.refund.approve' in user_permissions %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-refunds' active_names='finance-refunds,finance-receipt-refund' label='Refunds' request=request only %}
+            {% endif %}
             {% if request.user.is_superuser or 'finance.invoice.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
-            {% include 'dashboard/finance/nav_item.html' with route='finance-concessions' active_names='finance-concessions,finance-invoice-concession' label='Concessions' request=request only %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-fines' active_names='finance-fines,finance-invoice-fine' label='Charges & fines' request=request only %}
+            {% endif %}
+            {% if can_manage_late_fines %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-late-fines' active_names='finance-late-fines,finance-late-fine-create,finance-late-fine-edit' label='Late fine rules' request=request only %}
+            {% endif %}
+            {% if can_manage_transport_billing %}
+            {% include 'dashboard/finance/nav_item.html' with route='finance-transport-billing' label='Transport billing' request=request only %}
             {% endif %}
             {% if request.user.is_superuser or 'finance.payment.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-cheques' label='Cheques' request=request only %}
@@ -327,9 +340,6 @@
             {% endif %}
             {% if request.user.is_superuser or 'finance.fee_structure.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-fee-templates' label='Fee templates' request=request only %}
-            {% endif %}
-            {% if request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
-            {% include 'dashboard/finance/nav_item.html' with label='Refunds' only %}
             {% endif %}
             {% if request.user.is_superuser or 'finance.payment.view' in user_permissions and request.user.user_type != 'PARENT' and request.user.user_type != 'STUDENT' %}
             {% include 'dashboard/finance/nav_item.html' with route='finance-day-book' label='Day book' request=request only %}

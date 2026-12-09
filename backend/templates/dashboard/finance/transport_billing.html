@@ -1,0 +1,105 @@
+{% extends 'dashboard/finance/layout.html' %}
+
+{% block title %}Transport Billing | School ERP{% endblock %}
+
+{% block finance_content %}
+<div class="fee-overview approval-workspace">
+    <header class="fee-overview__header">
+        <div class="fee-overview__heading">
+            <span class="fee-overview__emblem" aria-hidden="true"><i class="ti ti-bus"></i></span>
+            <div>
+                <h1>Transport billing</h1>
+                <p>Link a student’s enrollment year to a route stop and its monthly fare.</p>
+            </div>
+        </div>
+        {% if can_bill %}
+        <div class="fee-overview__actions">
+            <a class="fee-overview__action fee-overview__action--primary" href="{% url 'finance-billing' %}">Generate invoices <i class="ti ti-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        {% endif %}
+    </header>
+
+    <div class="approval-columns">
+        <section class="approval-panel" aria-labelledby="transport-list-heading">
+            <h2 id="transport-list-heading" class="h5 fw-bold mb-3">Student allocations</h2>
+            <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3" action="{% url 'finance-transport-billing' %}">
+                <div class="flex-grow-1">
+                    <label for="allocation-search" class="form-label">Student, admission number, route or stop</label>
+                    <input class="form-control" id="allocation-search" type="search" name="q" value="{{ search }}" maxlength="100">
+                </div>
+                <button class="btn btn-outline-primary" type="submit">Search</button>
+                {% if search %}<a class="btn btn-outline-secondary" href="{% url 'finance-transport-billing' %}">Clear</a>{% endif %}
+            </form>
+
+            {% if page.object_list %}
+            <div class="table-responsive border rounded" tabindex="0" role="region" aria-labelledby="transport-list-heading">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th scope="col">Student</th>
+                            <th scope="col">Route and stop</th>
+                            <th scope="col" class="text-end text-nowrap">Monthly fare</th>
+                            <th scope="col">Billing</th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for allocation in page %}
+                        <tr>
+                            <th scope="row" class="fw-semibold">
+                                {{ allocation.student.full_name }}
+                                <small class="d-block text-muted fw-normal">{{ allocation.student.admission_number }}</small>
+                            </th>
+                            <td>
+                                {{ allocation.route_stop.route.name }}
+                                <small class="d-block text-muted">{{ allocation.route_stop.stop_name }}</small>
+                            </td>
+                            <td class="text-end text-nowrap">₹{{ allocation.route_stop.monthly_fare|floatformat:"2g" }}</td>
+                            <td>
+                                {% if not allocation.is_active or not allocation.student.is_active or allocation.student.status != 'ACTIVE' %}
+                                <span class="approval-status">Inactive</span>
+                                {% elif not allocation.verified %}
+                                <span class="approval-status approval-status--pending">Verify year</span>
+                                {% elif not allocation.route_stop.is_active or not allocation.route_stop.route.is_active or allocation.route_stop.monthly_fare <= 0 %}
+                                <span class="approval-status approval-status--pending">Stop unavailable</span>
+                                {% else %}
+                                <span class="approval-status approval-status--approved">Linked</span>
+                                {% endif %}
+                                {% if allocation.academic_year %}<small class="d-block text-muted text-nowrap">{{ allocation.academic_year.name }}</small>{% endif %}
+                            </td>
+                            <td class="text-end">
+                                <a class="btn btn-sm btn-outline-secondary" href="{% querystring edit=allocation.pk %}#allocation-form" aria-label="Edit allocation for {{ allocation.student.full_name }}">Edit</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if page.has_other_pages %}
+            <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" aria-label="Allocation result pages">
+                <span class="small text-muted">{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+                <div class="d-flex gap-2">
+                    {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" rel="prev" href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+                    {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" rel="next" href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+                </div>
+            </nav>
+            {% endif %}
+            {% else %}
+            <p class="fee-overview__empty">{% if search %}No allocations match your search.{% else %}No students are linked to transport stops yet.{% endif %}</p>
+            {% endif %}
+        </section>
+
+        <section id="allocation-form" class="approval-panel" aria-labelledby="allocation-heading">
+            <h2 id="allocation-heading" class="h5 fw-bold mb-3">{% if editing %}Edit allocation{% else %}Link a student{% endif %}</h2>
+            <form method="post" class="finance-form">
+                {% csrf_token %}
+                {% include 'dashboard/finance/fields.html' %}
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-primary" type="submit">Save allocation</button>
+                    {% if editing %}<a class="btn btn-outline-secondary" href="{% url 'finance-transport-billing' %}#allocation-form">Cancel</a>{% endif %}
+                </div>
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}

@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import connection
-from django.db.models import CharField, Count, F, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import CharField, Count, F, OuterRef, Prefetch, Q, Subquery, Sum, Value
 from django.db.models.functions import Cast, Coalesce, Collate, Concat, NullIf, Round
 from django.shortcuts import render
 from django.utils import timezone
@@ -16,7 +16,7 @@ from apps.academics.models import SchoolClass
 from apps.audit.models import AuditAction, AuditLog
 from apps.finance.access import filter_fee_structures, filter_student_finance, finance_scopes, has_global_scope
 from apps.finance.forms import DuesFilterForm, FeeStructureFilterForm
-from apps.finance.models import FeeHead, FeeStructure, InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
+from apps.finance.models import FeeAdjustmentLedgerEntry, FeeHead, FeeStructure, InvoiceStatus, PaymentMode, PaymentTransaction, StudentInvoice
 from apps.school_config.models import AcademicYear
 from apps.students.models import ClassEnrollment
 
@@ -232,11 +232,15 @@ def receipts(request, cheques=False, day_book=False):
             module='finance', action=AuditAction.PAYMENT_REVERSAL, entity_type='PaymentTransaction',
             entity_id=payment_id, created_at__range=(start, end),
         ).order_by('-created_at', '-pk')
+        refunds = FeeAdjustmentLedgerEntry.objects.filter(created_at__range=(start, end))
         queryset = queryset.annotate(
             recorded_on_day=recorded_on_day,
             reversal_at=Subquery(reversals.values('created_at')[:1]),
-        ).filter(recorded_on_day | Q(reversal_at__isnull=False)).order_by(
-            Coalesce('reversal_at', 'created_at').desc(), '-pk',
+            refund_at=Subquery(refunds.filter(payment_id=OuterRef('pk')).values('created_at')[:1]),
+        ).filter(recorded_on_day | Q(reversal_at__isnull=False) | Q(refund_at__isnull=False)).order_by(
+            Coalesce('refund_at', 'reversal_at', 'created_at').desc(), '-pk',
+        ).prefetch_related(
+            Prefetch('refund_entries', queryset=refunds.only('payment_id', 'amount'), to_attr='day_refunds'),
         )
 
     return render_list(

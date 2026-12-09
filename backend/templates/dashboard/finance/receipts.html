@@ -8,7 +8,7 @@
 <th scope="col" class="ps-3">Receipt</th>
 <th scope="col">Invoice</th>
 <th scope="col">Student</th>
-<th scope="col">Recorded on</th>
+<th scope="col">{% if date_filter %}Posting date{% else %}Recorded on{% endif %}</th>
 <th scope="col">Payment method</th>
 <th scope="col">Status</th>
 <th scope="col" class="text-end pe-3">Amount</th>
@@ -32,10 +32,14 @@
         {% if payment.reversal_at or not date_filter and payment.is_reversed %}
         <div><span class="badge bg-light-secondary text-secondary">Reversed</span></div>
         {% endif %}
+        {% for refund in payment.day_refunds %}
+        <div><span class="badge bg-light-danger text-danger">Refunded</span></div>
+        {% endfor %}
     </td>
     <td class="text-end pe-3 text-nowrap">
         {% if payment.recorded_on_day or not date_filter %}<div>₹{{ payment.amount_paid|floatformat:"2g" }}</div>{% endif %}
         {% if payment.reversal_at %}<div>−₹{{ payment.amount_paid|floatformat:"2g" }}</div>{% endif %}
+        {% for refund in payment.day_refunds %}<div>−₹{{ refund.amount|floatformat:"2g" }}</div>{% endfor %}
     </td>
 </tr>
 {% endfor %}

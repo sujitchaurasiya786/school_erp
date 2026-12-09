@@ -8,14 +8,11 @@
 </a>
 <h1 class="h3 fw-bold mb-1">{{ invoice.title }}</h1>
 <p class="text-muted text-break mb-4">{{ invoice.invoice_number }} · {{ invoice.academic_year.name }}</p>
-{% if adjustments %}
+{% if adjustments or can_request_concession %}
 <div class="d-flex flex-wrap gap-2 mb-4">
+    {% if can_request_concession %}<a class="btn btn-outline-primary" href="{% url 'finance-invoice-concession' invoice.pk %}"><i class="ti ti-discount-2 me-1" aria-hidden="true"></i>Request concession</a>{% endif %}
     {% for kind, title in adjustments %}
-    {% if kind == 'concession' %}
-    <a class="btn btn-outline-secondary" href="{% url 'finance-invoice-concession' invoice.pk %}">{{ title }}</a>
-    {% else %}
     <a class="btn btn-outline-secondary" href="{% url 'finance-invoice-fine' invoice.pk %}">{{ title }}</a>
-    {% endif %}
     {% endfor %}
 </div>
 {% endif %}
@@ -37,7 +34,17 @@
                     <dt class="col-7">Concession</dt><dd class="col-5 text-end">₹{{ invoice.concession_amount|floatformat:"2g" }}</dd>
                     <dt class="col-7">Fine</dt><dd class="col-5 text-end">₹{{ invoice.fine_amount|floatformat:"2g" }}</dd>
                     <dt class="col-7">Net paid</dt><dd class="col-5 text-end">₹{{ invoice.paid_amount|floatformat:"2g" }}</dd>
+                    {% if invoice.late_fine_posting %}
+                    <dt class="col-7">Late fine posted</dt><dd class="col-5 text-end">{{ invoice.late_fine_posting.posted_on|date:'d M Y' }}</dd>
+                    {% endif %}
                 </dl>
+                {% if invoice.transport_billing %}
+                <div class="mt-3 pt-3 border-top">
+                    <h3 class="h6 mb-1">Transport charge</h3>
+                    <p class="mb-0">{{ invoice.transport_billing.route_name }} · {{ invoice.transport_billing.stop_name }}</p>
+                    <p class="text-muted small mb-0">₹{{ invoice.transport_billing.monthly_fare|floatformat:'2g' }} per month × {{ invoice.transport_billing.cycle_months }} month{{ invoice.transport_billing.cycle_months|pluralize }}</p>
+                </div>
+                {% endif %}
                 {% if invoice.status != 'CANCELLED' %}
                 <div class="fee-summary d-flex align-items-center justify-content-between gap-2">
                     <span class="fw-semibold">Balance due</span>
